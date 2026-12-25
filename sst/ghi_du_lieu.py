@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from .an_toan import ghi_nhieu_file
 from .cap_so import so_ke_tiep, dang_ghi
-from .co_ban import chuan, khoa
+from .co_ban import chuan, doc_cac_ngay, doc_ngay_sinh, khoa
 from .xlsx_va import So
 
 TRANG_TINH = "Thong tin cap chung Nhan"
@@ -229,11 +229,47 @@ def _dang(x):
     return khoa(x)
 
 
+def _tu_so(x):
+    """Ô ngày trong sổ làm tay có thể là số Excel; đổi ra date. Năm gõ số (1989) giữ nguyên."""
+    if isinstance(x, (int, float)) and x > 3000:
+        return date(1899, 12, 30) + timedelta(int(x))
+    return x
+
+
+def _ngay_ky(x):
+    """Ngày ký từ số Excel, 'dd/mm/yyyy' hoặc '... Ngày 22 tháng 12 năm 2026'; không đọc được thì so chữ."""
+    x = _tu_so(x)
+    if isinstance(x, date):
+        return (x.year, x.month, x.day)
+    m = re.search(r"(\d{1,2})(?:/| thang )(\d{1,2})(?:/| nam )(\d{4})", khoa(x))
+    return (int(m[3]), int(m[2]), int(m[1])) if m else khoa(x)
+
+
+# cột dùng để nhận dạng một dòng; cột thứ hai là ngày sinh
+COT_NHAN = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
+            "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}
+COT_NGAY_HOC = {"cn44": "H", "cn25": "H", "scc": "H", "the44": "G", "the62": "I"}
+
+
+def _khop(sh, r, loai, c, v):
+    """Ô (r, c) có cùng giá trị với hồ sơ? Ngày sinh và ngày học so theo ngày, không theo cách viết."""
+    a, b = sh.gia_tri(r, c), v.get(c)
+    if c == COT_NHAN[loai][1]:
+        doc = lambda x: doc_ngay_sinh(_tu_so(x))
+    elif c == COT_NGAY_HOC[loai]:
+        doc = lambda x: doc_cac_ngay(_tu_so(x))
+    else:
+        doc = None
+    if doc:
+        da, db = doc(a), doc(b)
+        if da and db:
+            return da == db
+    return _dang(a) == _dang(b)
+
+
 def _trung(sh, r, m, v):
     """Dòng r đã là đúng hồ sơ này (cùng người, công ty, ngày học, nội dung)?"""
-    cot = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
-           "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}[m.loai]
-    return all(_dang(sh.gia_tri(r, c)) == _dang(v.get(c)) for c in cot)
+    return all(_khop(sh, r, m.loai, c, v) for c in COT_NHAN[m.loai])
 
 
 # cột ngày ký và cột đơn vị của từng loại, dùng để nhận dòng của chính bộ hồ sơ đang tạo lại
@@ -248,15 +284,13 @@ def _do_lai(sh, ds, co_san, gia_tri, dong_cua):
     for i, m in enumerate(ds):
         if i in dong_cua:
             continue
-        cot = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
-               "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}[m.loai]
         v = gia_tri[i]
         for r, _, nam in co_san:
             if r in dong_cua.values() or nam != m.ky.year:
                 continue
-            if _dang(sh.gia_tri(r, COT_KY[m.loai])) != _dang(v[COT_KY[m.loai]]):
+            if _ngay_ky(sh.gia_tri(r, COT_KY[m.loai])) != _ngay_ky(v[COT_KY[m.loai]]):
                 continue
-            if sum(_dang(sh.gia_tri(r, c)) != _dang(v.get(c)) for c in cot) == 1:
+            if sum(not _khop(sh, r, m.loai, c, v) for c in COT_NHAN[m.loai]) == 1:
                 ung.setdefault(i, []).append(r)
     moi_dong = [r for rs in ung.values() for r in rs]
     return {i: rs[0] for i, rs in ung.items() if len(rs) == 1 and moi_dong.count(rs[0]) == 1}
@@ -311,10 +345,10 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
                 ds[i].so, ds[i].da_co, dong_cua[i] = _so(sh.gia_tri(r, "A")), True, r
                 kh.canh_bao.append(f"{ten_file}: số {ds[i].so} được sửa lại theo dữ liệu mới "
                                    f"({chuan(sh.gia_tri(r, 'B'))} → {ds[i].hv.ho_ten}).")
-            ky = {_dang(v[COT_KY[loai]]) for v in gia_tri}
+            ky = {_ngay_ky(v[COT_KY[loai]]) for v in gia_tri}
             don_vi = {_dang(v[COT_DON_VI[loai]]) for v in gia_tri}
             for r, s, _ in co_san:
-                if r not in dong_cua.values() and _dang(sh.gia_tri(r, COT_KY[loai])) in ky \
+                if r not in dong_cua.values() and _ngay_ky(sh.gia_tri(r, COT_KY[loai])) in ky \
                         and _dang(sh.gia_tri(r, COT_DON_VI[loai])) in don_vi:
                     kh.canh_bao.append(f"{ten_file}: số {s} ({chuan(sh.gia_tri(r, 'B'))}) cùng công ty và ngày ký "
                                        "nhưng không khớp ai trong danh sách mới. App giữ nguyên, hãy kiểm tra.")

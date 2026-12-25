@@ -5,6 +5,7 @@ import openpyxl
 from sst.co_ban import BoDuLieu, HocVien, LopHoc, tai_cau_hinh
 from sst import ghi_du_lieu as g
 from sst.an_toan import DangMo
+from sst.xlsx_va import So
 
 CFG = tai_cau_hinh()
 # Cần thư mục 'mau' của dự án (file theo dõi giả số cuối 100 và file mẫu đã làm sạch)
@@ -23,6 +24,44 @@ def du_lieu(cong_ty="CÔNG TY TNHH THỬ NGHIỆM XYZ", ky=date(2026, 12, 22)):
     hv2 = HocVien(2, "Người Thử Hai", 1988, "Nữ", chuc_vu="Thợ", don_vi=cong_ty, lop=["N1", "N3-01"])
     return BoDuLieu(cong_ty=cong_ty, lop=lop, hoc_vien=[hv, hv2],
                     so_qd={nd: (1, ky) for nd in ("44", "25", "62", "SCC")})
+
+
+class DoiChieu(unittest.TestCase):
+    """So một dòng sổ làm tay với hồ sơ; không cần thư mục mau."""
+
+    class Sheet:
+        def __init__(self, **o):
+            self.o = o
+
+        def gia_tri(self, r, c):
+            return self.o.get(c)
+
+    V = {"B": "Người Thử Một", "D": date(1990, 5, 6), "G": "CTY XYZ",
+         "H": "14,15,19/12/2026", "J": "TP.Hồ Chí Minh, Ngày 22 tháng 12 năm 2026"}
+    M = g.Muc(None, None, [], date(2026, 12, 22), "cn44")
+
+    def trung(self, **khac):
+        return g._trung(self.Sheet(**{**self.V, **khac}), 1, self.M, self.V)
+
+    def test_cach_viet_khac_van_khop(self):
+        for sinh in (32999, 32999.0, "06/05/1990", "6/5/1990"):
+            self.assertTrue(self.trung(D=sinh), sinh)
+        for ngay in ("14/12, 15/12 và 19/12/2026", "14, 15 và 19/12/2026"):
+            self.assertTrue(self.trung(H=ngay), ngay)
+        self.assertTrue(g._khop(self.Sheet(D=1988), 1, "cn44", "D", {"D": 1988}))
+        self.assertTrue(g._khop(self.Sheet(D="1988"), 1, "cn44", "D", {"D": 1988}))
+
+    def test_khac_nguoi_khac_ngay_khong_khop(self):
+        self.assertFalse(self.trung(D="07/05/1990"))
+        self.assertFalse(self.trung(D=None))
+        self.assertFalse(self.trung(H="14,15/12/2026"))
+        self.assertFalse(self.trung(H="không rõ"))
+        self.assertFalse(self.trung(B="Người Thử Hai"))
+
+    def test_ngay_ky(self):
+        ky = g._ngay_ky(self.V["J"])
+        for x in (date(2026, 12, 22), 46378, "22/12/2026", "TP. Hồ Chí Minh, ngày 22 tháng 12 năm 2026"):
+            self.assertEqual(g._ngay_ky(x), ky, x)
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(MAU, "HO SO HUAN LUYEN")), "không có thư mục mau")
@@ -54,6 +93,21 @@ class Ghi(unittest.TestCase):
         lan2 = self.chay(du_lieu(), "44")
         self.assertEqual(lan2.viec, [])
         self.assertEqual([m.so for m in lan2.muc], [m.so for m in kh.muc])
+
+    def test_so_ghi_tay_khong_cap_trung(self):
+        lan1 = self.chay(du_lieu(), "44")
+        p = g.file_theo_doi(self.goc, "44", 1)
+        with open(p, "rb") as f:
+            so = So(f.read())
+        sh = so.sheet(g.TRANG_TINH)
+        r = sh.dong_cuoi("B", 5) - 1                             # dòng của Người Thử Một
+        sh.ghi(r, "D", "06/05/1990", sh.kieu(r, "D"))            # ngày sinh gõ dạng chữ
+        sh.ghi(r, "H", "14/12 và 15/12/2026", sh.kieu(r, "H"))   # ngày học viết kiểu khác
+        with open(p, "wb") as f:
+            f.write(so.luu())
+        lan2 = self.chay(du_lieu(), "44")
+        self.assertEqual(lan2.viec, [])
+        self.assertEqual([m.so for m in lan2.muc], [m.so for m in lan1.muc])
 
     def test_ba_nghi_dinh_con_lai(self):
         self.assertEqual([m.so_ghi for m in self.chay(du_lieu(), "25").muc], ["101/N1-NĐ25/2026"])
