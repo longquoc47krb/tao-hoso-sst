@@ -873,9 +873,11 @@ class UngDung(tk.Tk):
         bd, the = self._tuy_chon()
         cty = "".join(c for c in p.bo.cong_ty if c not in '\\/:*?"<>|').strip()[:60]
         kq_dir = os.path.join(self.v_kq.get().strip(), f"Ho so {nd} {cty} {datetime.now():%d-%m-%Y %H%M%S}")
-        if can_cu is None and not messagebox.askyesno(
-                "Tạo hồ sơ", f"Ghi hồ sơ {TEN_ND[nd]} của {p.bo.cong_ty} vào file theo dõi và thư mục tháng?",
-                parent=self):
+        lai = p.da_co_qd(nd)
+        hoi = (f"Hồ sơ {TEN_ND[nd]} số quyết định này của {p.bo.cong_ty} ĐÃ CÓ.\n\nTạo lại? Sổ được sửa theo dữ "
+               "liệu mới, giữ số cũ. File cũ được sao lưu rồi ghi đè.") if lai else \
+            f"Ghi hồ sơ {TEN_ND[nd]} của {p.bo.cong_ty} vào file theo dõi và thư mục tháng?"
+        if can_cu is None and not messagebox.askyesno("Tạo lại hồ sơ" if lai else "Tạo hồ sơ", hoi, parent=self):
             return
 
         def xong(kq):
@@ -891,7 +893,7 @@ class UngDung(tk.Tk):
             self.viet("\n".join(chu))
             self.lam_moi()
         self._can_cu_cho = (nd, kq_dir)
-        self.nen("Đang tạo hồ sơ", lambda: p.tao(nd, kq_dir, bd, the, can_cu), xong)
+        self.nen("Đang tạo hồ sơ", lambda: p.tao(nd, kq_dir, bd, the, can_cu, lai), xong)
 
     def _chon_can_cu(self, e):
         ds = self.cfg["can_cu_scc"]

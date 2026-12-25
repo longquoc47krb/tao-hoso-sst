@@ -289,9 +289,13 @@ class LamNhanh(ttk.Frame):
         p = self.app.can_phien()
         if not self.san_sang:
             raise ValueError("Bấm Kiểm tra trước.")
-        if not messagebox.askyesno(
-                "Tạo hồ sơ", f"Ghi hồ sơ {', '.join(TEN_ND[n] for n in self.nghi_dinh())} của {p.bo.cong_ty} vào "
-                             "file theo dõi và thư mục tháng?", parent=self):
+        self._lai = {n for n in self.nghi_dinh() if p.da_co_qd(n)}
+        hoi = f"Ghi hồ sơ {', '.join(TEN_ND[n] for n in self.nghi_dinh())} của {p.bo.cong_ty} vào " \
+              "file theo dõi và thư mục tháng?"
+        if self._lai:
+            hoi += f"\n\nĐÃ CÓ hồ sơ {', '.join(TEN_ND[n] for n in self._lai)}: sẽ TẠO LẠI, sửa sổ theo dữ liệu " \
+                   "mới, giữ số cũ. File cũ được sao lưu rồi ghi đè."
+        if not messagebox.askyesno("Tạo hồ sơ", hoi, parent=self):
             return
         self._chay(self.nghi_dinh(), {}, [])
 
@@ -304,7 +308,8 @@ class LamNhanh(ttk.Frame):
             for i, nd in enumerate(con_lai):
                 thu_muc = os.path.join(goc_kq, f"Ho so {nd} {cty} {datetime.now():%d-%m-%Y %H%M%S}")
                 try:
-                    da.append((nd, p.tao(nd, thu_muc, None, the.get(nd), can_cu.get(nd))))
+                    da.append((nd, p.tao(nd, thu_muc, None, the.get(nd), can_cu.get(nd),
+                                        nd in self._lai)))
                 except CanChonCanCu as e:
                     return con_lai[i:], e, None
                 except Exception as e:

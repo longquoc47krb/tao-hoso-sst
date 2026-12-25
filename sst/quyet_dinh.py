@@ -43,14 +43,14 @@ def duong_dan_qd(goc, bo, nd):
     return os.path.join(d, ten)
 
 
-def canh_bao_trung_so(goc, bo, nd):
+def canh_bao_trung_so(goc, bo, nd, bo_qua=None):
     """Số quyết định đã dùng trong tháng."""
     stt, ngay = bo.so_qd[nd]
     d = os.path.dirname(duong_dan_qd(goc, bo, nd))
     if not os.path.isdir(d):
         return []
     co = [f for f in os.listdir(d)
-          if (m := re.match(r"qd[- ]+(\d+)", khoa(f))) and int(m[1]) == stt and "mau" not in khoa(f)]
+          if (m := re.match(r"qd[- ]+(\d+)", khoa(f))) and int(m[1]) == stt and "mau" not in khoa(f) and f != bo_qua]
     return [f"Số quyết định {stt:02d} đã dùng trong tháng {ngay.month:02d}: {', '.join(co)}"] if co else []
 
 

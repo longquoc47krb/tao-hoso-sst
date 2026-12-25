@@ -9,17 +9,24 @@ from .xlsx_va import So
 
 
 def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file_the=None,
-              chon_can_cu_scc=None):
-    """Trả {'da_ghi': [...], 'canh_bao': [...], 'muc': [...]}. Lỗi trước khi ghi thì chưa file nào đổi."""
+              chon_can_cu_scc=None, tao_lai=False):
+    """Trả {'da_ghi': [...], 'canh_bao': [...], 'muc': [...]}. Lỗi trước khi ghi thì chưa file nào đổi.
+    tao_lai: cho ghi đè quyết định đã có (bản cũ vào SAO LUU APP), sửa các dòng sổ và giữ số cũ."""
     if nd not in bo.so_qd:
         raise ValueError(f"Chưa có số và ngày quyết định cho loại hồ sơ {nd}.")
     cfg = dict(cfg, chon_can_cu_scc=chon_can_cu_scc)
     dich = duong_dan_qd(goc, bo, nd)
+    qd_cu = None
     if os.path.exists(dich):
-        raise FileExistsError(f"Đã có {os.path.basename(dich)}, không ghi đè.")
-    canh_bao = canh_bao_trung_so(goc, bo, nd)
+        if not tao_lai:
+            raise FileExistsError(f"Đã có {os.path.basename(dich)}, không ghi đè.")
+        if dang_mo(dich):
+            raise RuntimeError(f"{os.path.basename(dich)} đang mở.")
+        with open(dich, "rb") as f:
+            qd_cu = f.read()
+    canh_bao = canh_bao_trung_so(goc, bo, nd, os.path.basename(dich) if qd_cu else None)
     file_mau(goc, nd, bo.so_qd[nd][1].month)                  # thiếu mẫu thì dừng sớm
-    kh = chuan_bi(goc, bo, nd, cfg, so_bat_dau, chon_file_the)
+    kh = chuan_bi(goc, bo, nd, cfg, so_bat_dau, chon_file_the, tao_lai=tao_lai)
     the = None
     if nd == "62" or any(m.loai == "the44" for m in kh.muc):
         the = next((v[0] for v in kh.viec if os.path.basename(os.path.dirname(v[0])).startswith(("THE AT", "TH ATD"))),
@@ -29,7 +36,9 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file
     if dang_mo(dich):
         raise RuntimeError(f"{os.path.basename(dich)} đang mở.")
     thuc_hien(kh)
-    ghi_nhieu_file([(dich, noi_dung, None)], lambda p, b: So(b))
+    ghi_nhieu_file([(dich, noi_dung, qd_cu)], lambda p, b: So(b))
+    if qd_cu:
+        canh_bao.append("Đã tạo lại hồ sơ. Bản cũ nằm trong thư mục SAO LUU APP cạnh từng file.")
     da_ghi = [v[0] for v in kh.viec] + [dich]
     in_ds = []
     if thu_muc_ket_qua:

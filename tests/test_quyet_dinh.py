@@ -103,6 +103,29 @@ class QuyetDinh(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             tao_ho_so(self.goc, du_lieu(), "25", CFG)
 
+    def test_tao_lai_giu_so(self):
+        for nd in ("44", "25", "62", "SCC"):
+            lan1 = tao_ho_so(self.goc, du_lieu(), nd, CFG)
+            sua = du_lieu()
+            sua.hoc_vien[0].ho_ten = "Người Thử Sửa"                  # sửa tên
+            lan2 = tao_ho_so(self.goc, sua, nd, CFG, tao_lai=True)
+            self.assertEqual([m.so for m in lan2["muc"]], [m.so for m in lan1["muc"]], nd)
+            qd = lan2["da_ghi"][-1]
+            luu = os.listdir(os.path.join(os.path.dirname(qd), "SAO LUU APP"))
+            self.assertTrue(any(f.startswith(os.path.splitext(os.path.basename(qd))[0]) for f in luu), nd)
+            so = lan2["da_ghi"][0]
+            ten = o(openpyxl.load_workbook(so, data_only=True)[
+                "Thong tin cap the" if nd == "62" or "THE AT" in so else "Thong tin cap chung Nhan"])
+            self.assertIn("Người Thử Sửa", ten, nd)
+
+    def test_tao_lai_khong_de_nguoi_khac(self):
+        lan1 = tao_ho_so(self.goc, du_lieu(), "25", CFG)
+        khac = du_lieu()                                             # thay hẳn người khác: khác tên lẫn ngày sinh
+        khac.hoc_vien[0].ho_ten, khac.hoc_vien[0].ngay_sinh = "Người Hoàn Toàn Khác", date(1975, 1, 2)
+        lan2 = tao_ho_so(self.goc, khac, "25", CFG, tao_lai=True)
+        self.assertEqual(lan2["muc"][0].so, lan1["muc"][0].so + 1)
+        self.assertTrue(any("không khớp ai" in c for c in lan2["canh_bao"]))
+
 
 if __name__ == "__main__":
     unittest.main()

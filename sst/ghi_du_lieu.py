@@ -222,16 +222,44 @@ def _gia_tri(m, bo, cfg, nguoi_pt):
             "H": sinh, "I": dai, "J": ngan}
 
 
+def _dang(x):
+    """Dạng so sánh của một giá trị ô: ngày đổi ra số Excel, chữ bỏ dấu."""
+    if isinstance(x, date):
+        x = (x - date(1899, 12, 30)).days
+    return khoa(x)
+
+
 def _trung(sh, r, m, v):
     """Dòng r đã là đúng hồ sơ này (cùng người, công ty, ngày học, nội dung)?"""
     cot = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
            "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}[m.loai]
+    return all(_dang(sh.gia_tri(r, c)) == _dang(v.get(c)) for c in cot)
 
-    def dang(x):
-        if isinstance(x, date):
-            x = (x - date(1899, 12, 30)).days
-        return khoa(x)
-    return all(dang(sh.gia_tri(r, c)) == dang(v.get(c)) for c in cot)
+
+# cột ngày ký và cột đơn vị của từng loại, dùng để nhận dòng của chính bộ hồ sơ đang tạo lại
+COT_KY = {"cn44": "J", "cn25": "I", "scc": "J", "the44": "I", "the62": "F"}
+COT_DON_VI = {"cn44": "G", "cn25": "G", "scc": "G", "the44": "F", "the62": "D"}
+
+
+def _do_lai(sh, ds, co_san, gia_tri, dong_cua):
+    """Tạo lại sau khi sửa: tìm dòng cũ của người chưa khớp hẳn. Chỉ nhận dòng cùng ngày ký, lệch đúng
+    một thông tin (tên, ngày sinh, đơn vị, ngày học...) và chỉ có một cách ghép."""
+    ung = {}
+    for i, m in enumerate(ds):
+        if i in dong_cua:
+            continue
+        cot = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
+               "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}[m.loai]
+        v = gia_tri[i]
+        for r, _, nam in co_san:
+            if r in dong_cua.values() or nam != m.ky.year:
+                continue
+            if _dang(sh.gia_tri(r, COT_KY[m.loai])) != _dang(v[COT_KY[m.loai]]):
+                continue
+            if sum(_dang(sh.gia_tri(r, c)) != _dang(v.get(c)) for c in cot) == 1:
+                ung.setdefault(i, []).append(r)
+    moi_dong = [r for rs in ung.values() for r in rs]
+    return {i: rs[0] for i, rs in ung.items() if len(rs) == 1 and moi_dong.count(rs[0]) == 1}
 
 
 @dataclass
@@ -242,8 +270,9 @@ class KeHoach:
     ghi_chu: list = field(default_factory=list)   # [(đường dẫn, sheet, [(dòng, {cột: giá trị})])]
 
 
-def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi_pt=None):
-    """Chuẩn bị toàn bộ nội dung trong bộ nhớ; chưa đổi file nào."""
+def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi_pt=None, tao_lai=False):
+    """Chuẩn bị toàn bộ nội dung trong bộ nhớ; chưa đổi file nào.
+    tao_lai: ghi lại các dòng đã có của bộ này theo dữ liệu mới, giữ nguyên số."""
     kh = KeHoach(muc=cac_muc(bo, nghi_dinh))
     nguoi_pt = bo.phu_trach if nguoi_pt is None else nguoi_pt
     nhom_file = {}
@@ -270,12 +299,25 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
         cuoi = sh.dong_cuoi("B", dau)
         co_san = [(r, _so(sh.gia_tri(r, "A")), _nam(sh.gia_tri(r, cot_nam))) for r in range(dau, cuoi + 1)
                   if str(sh.gia_tri(r, "B") or "").strip() and _so(sh.gia_tri(r, "A")) is not None]
-        for m in ds:                                           # tạo lại thì dùng số cũ
-            v = _gia_tri(m, bo, cfg, nguoi_pt)
+        gia_tri = [_gia_tri(m, bo, cfg, nguoi_pt) for m in ds]
+        dong_cua = {}                                          # thứ tự trong ds -> dòng cũ
+        for i, m in enumerate(ds):                             # tạo lại thì dùng số cũ
             for r, s, _ in co_san:
-                if _trung(sh, r, m, v):
-                    m.so, m.da_co = s, True
+                if r not in dong_cua.values() and _trung(sh, r, m, gia_tri[i]):
+                    m.so, m.da_co, dong_cua[i] = s, True, r
                     break
+        if tao_lai:
+            for i, r in _do_lai(sh, ds, co_san, gia_tri, dong_cua).items():
+                ds[i].so, ds[i].da_co, dong_cua[i] = _so(sh.gia_tri(r, "A")), True, r
+                kh.canh_bao.append(f"{ten_file}: số {ds[i].so} được sửa lại theo dữ liệu mới "
+                                   f"({chuan(sh.gia_tri(r, 'B'))} → {ds[i].hv.ho_ten}).")
+            ky = {_dang(v[COT_KY[loai]]) for v in gia_tri}
+            don_vi = {_dang(v[COT_DON_VI[loai]]) for v in gia_tri}
+            for r, s, _ in co_san:
+                if r not in dong_cua.values() and _dang(sh.gia_tri(r, COT_KY[loai])) in ky \
+                        and _dang(sh.gia_tri(r, COT_DON_VI[loai])) in don_vi:
+                    kh.canh_bao.append(f"{ten_file}: số {s} ({chuan(sh.gia_tri(r, 'B'))}) cùng công ty và ngày ký "
+                                       "nhưng không khớp ai trong danh sách mới. App giữ nguyên, hãy kiểm tra.")
         for nam in sorted({m.ky.year for m in ds}):
             da_cap = [(s, n or nam) for _, s, n in co_san]
             tiep, cb = so_ke_tiep(da_cap, nam)
@@ -298,23 +340,26 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
                 tiep += 1
         for m in ds:
             m.so_ghi = dang_ghi(m.so, loai, m.ky.year, m.lop.nhom)
-        moi = [m for m in ds if not m.da_co]
-        if not moi:
+        moi = [i for i, m in enumerate(ds) if not m.da_co]
+        sua = sorted(dong_cua.items()) if tao_lai else []
+        if not moi and not sua:
             continue
         mau_dong = cuoi if cuoi >= dau else dau
         kieu = {c: sh.kieu(mau_dong, c) for c in "ABCDEFGHIJKLMNO"}
         dong_ghi = []
-        for i, m in enumerate(moi):
-            r = cuoi + 1 + i
-            if str(sh.gia_tri(r, "B") or "").strip():
+        for i, r in sua + [(i, cuoi + 1 + k) for k, i in enumerate(moi)]:
+            m, v = ds[i], gia_tri[i]
+            v["A"] = m.so
+            cu_co = i in dong_cua
+            if not cu_co and str(sh.gia_tri(r, "B") or "").strip():
                 raise RuntimeError(f"{ten_file}: dòng {r} đã có dữ liệu, không ghi đè.")
-            v = _gia_tri(m, bo, cfg, nguoi_pt)
+            k_ = {c: sh.kieu(r, c) for c in "ABCDEFGHIJKLMNO"} if cu_co else kieu
             for c, gt in v.items():
-                sh.ghi(r, c, gt, kieu.get(c))
+                sh.ghi(r, c, gt, k_.get(c))
             if loai == "the44":
-                sh.ghi(r, "N", m.hv.ho_ten.title(), kieu.get("N"), f"PROPER(B{r})")
+                sh.ghi(r, "N", m.hv.ho_ten.title(), k_.get("N"), f"PROPER(B{r})")
                 sinh = m.hv.ngay_sinh
-                sh.ghi(r, "O", sinh if isinstance(sinh, int) else f"{sinh:%d/%m/%Y}", kieu.get("O"),
+                sh.ghi(r, "O", sinh if isinstance(sinh, int) else f"{sinh:%d/%m/%Y}", k_.get("O"),
                        f'IF(LEN(C{r})=4,C{r},TEXT(C{r},"dd/mm/yyyy"))')
             dong_ghi.append((r, v))
         kh.viec.append((p, so.luu(), None if mau else cu))

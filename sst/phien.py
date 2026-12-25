@@ -12,6 +12,7 @@ from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa
 from .doc_file import doc_file
 from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, TRANG_TINH, VI_TRI
 from .lich_su import lich_giang_vien, luu_lich
+from .quyet_dinh import duong_dan_qd
 from .tao_ho_so import tao_ho_so
 from .tinh_gio import co_the_tao_ho_so, gio_can, gio_hoc_vien, kiem_tra_buoi, thieu_gio
 from .xep_lich import xep_lich
@@ -276,11 +277,15 @@ class Phien:
                 kq.append((f"{nd} {nhom or ''}".strip(), f"không đọc được: {e}"))
         return kq
 
+    def da_co_qd(self, nd):
+        """File quyết định của bộ này đã có: tạo nữa nghĩa là tạo lại."""
+        return nd in self.bo.so_qd and all(self.bo.so_qd[nd]) and os.path.exists(duong_dan_qd(self.goc, self.bo, nd))
+
     def xem_truoc(self, nd, so_bat_dau=None, file_the_=None):
-        kh = chuan_bi(self.goc, self.bo, nd, self.cfg, so_bat_dau, file_the_)
+        kh = chuan_bi(self.goc, self.bo, nd, self.cfg, so_bat_dau, file_the_, tao_lai=self.da_co_qd(nd))
         return kh.muc, kh.canh_bao
 
-    def tao(self, nd, thu_muc_ket_qua, so_bat_dau=None, file_the_=None, can_cu=None):
+    def tao(self, nd, thu_muc_ket_qua, so_bat_dau=None, file_the_=None, can_cu=None, tao_lai=False):
         ok, ds = self.kiem_tra()
         if not ok:
             raise ValueError("Còn lỗi chưa sửa:\n" + "\n".join(str(x) for x in ds if x.muc == "loi")[:1500])
@@ -290,7 +295,8 @@ class Phien:
             l.giang_vien = list(dict.fromkeys(b.giang_vien for b in self.bo.buoi
                                               if l.ma in b.lop and b.trang_thai == "Đã học" and b.giang_vien))
         try:
-            kq = tao_ho_so(self.goc, self.bo, nd, self.cfg, thu_muc_ket_qua, so_bat_dau, file_the_, can_cu)
+            kq = tao_ho_so(self.goc, self.bo, nd, self.cfg, thu_muc_ket_qua, so_bat_dau, file_the_, can_cu,
+                           tao_lai)
             self._ghi_lich_su(nd, kq)
         finally:
             for l in muon:
