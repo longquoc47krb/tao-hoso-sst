@@ -1,0 +1,108 @@
+import io, os, re, shutil, sys, tempfile, unittest, zipfile, html
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+import openpyxl
+from test_ghi import du_lieu, CFG, MAU
+from sst.co_ban import LopHoc, HocVien
+from sst.tao_ho_so import tao_ho_so
+from datetime import date
+
+CTY_MAU = ["CÔNG NGHIỆP THÔNG", "NGUYÊN THÀNH HƯNG", "SHINING STAR", "UPGAIN", "PUKU", "DA LIỄU", "Thạnh Đông"]
+
+
+def chu(p):
+    with zipfile.ZipFile(p) as z:
+        return "".join(html.unescape(z.read(n).decode("utf8", "ignore")) for n in z.namelist() if n.endswith((".xml", ".rels")))
+
+
+def o(ws):
+    return {c.value for r in ws.iter_rows() for c in r if c.value is not None}
+
+
+@unittest.skipUnless(os.path.isdir(os.path.join(MAU, "HO SO HUAN LUYEN")), "không có thư mục mau")
+class QuyetDinh(unittest.TestCase):
+    def setUp(self):
+        self.tam = tempfile.mkdtemp()
+        nam = os.path.join(self.tam, "HỒ SƠ NĂM 2026")
+        shutil.copytree(MAU, nam)
+        self.goc = os.path.join(nam, "HO SO HUAN LUYEN")
+
+    def tearDown(self):
+        shutil.rmtree(self.tam)
+
+    def tao(self, nd, bo=None, **kw):
+        kq = tao_ho_so(self.goc, bo or du_lieu(), nd, CFG, os.path.join(self.tam, "kq"), **kw)
+        p, ban_sao = kq["da_ghi"][-2], kq["da_ghi"][-1]
+        for f in (p, ban_sao):
+            s = chu(f)
+            for ten in CTY_MAU:
+                self.assertNotIn(ten.lower(), s.lower(), f"còn dữ liệu mẫu trong {os.path.basename(f)}")
+            self.assertNotRegex(s, r"file:///|My%20Drive|sheetDataSet")
+        self.assertNotIn("externalLink", " ".join(zipfile.ZipFile(ban_sao).namelist()))
+        wb = openpyxl.load_workbook(p)
+        lk = [l.file_link.Target for l in wb._external_links]
+        for t in lk:                                            # liên kết tương đối, trỏ đúng file trong bản sao
+            from urllib.parse import unquote
+            self.assertTrue(os.path.exists(os.path.normpath(os.path.join(os.path.dirname(p), unquote(t)))), t)
+        return p, wb, openpyxl.load_workbook(ban_sao)
+
+    def test_44(self):
+        bo = du_lieu()
+        bo.lop.append(LopHoc("N4-01", "44", 4, ngay=[date(2026, 12, 9)], giang_vien=["GV A"]))
+        bo.hoc_vien[1].lop.append("N4-01")
+        p, wb, gt = self.tao("44", bo)
+        self.assertEqual(os.path.basename(p), "QĐ-01- 12 CÔNG TY TNHH THỬ NGHIỆM XYZ.xlsx")
+        self.assertEqual(wb.sheetnames, ["trang bia", "trang bia (2)", "Quyết Định", "So theo doi Cap Chung nhan (3)",
+                                         "So theo doi Cap The", "So theo doi Cap The (2)", "So theo doi - Nhom 4 ",
+                                         "GHI CHÚ"])
+        cn = wb["So theo doi Cap Chung nhan (3)"]
+        self.assertEqual((cn["C9"].value, cn["C10"].value), (101, 102))
+        self.assertIn("VLOOKUP(C9,", cn["D9"].value)
+        v = gt["So theo doi Cap Chung nhan (3)"]
+        self.assertEqual([v["D9"].value, v["D10"].value, v["E10"].value, v["J9"].value],
+                         ["Người Thử Một", "Người Thử Hai", "1988", "101/N1/2026"])
+        self.assertIn("Số: 01-12/QĐ-CNKQHL", gt["Quyết Định"]["A2"].value)
+        self.assertIn("học viên của CÔNG TY TNHH THỬ NGHIỆM XYZ đã", gt["Quyết Định"]["A7"].value)
+        self.assertIn("Người Thử Hai", o(gt["So theo doi Cap The"]))
+        self.assertNotIn("Người Thử Hai", o(gt["So theo doi Cap The (2)"]))
+
+    def test_25(self):
+        _, wb, gt = self.tao("25")
+        self.assertEqual([n for n in wb.sheetnames if n.startswith("Danh")], ["Danh Sach N1"])
+        self.assertEqual(len(wb.sheetnames), 5)
+        self.assertEqual(gt["Danh Sach N1"]["C12"].value, "Người Thử Một")
+        self.assertIsNone(gt["Danh Sach N1"]["C13"].value)
+
+    def test_62(self):
+        _, wb, gt = self.tao("62")
+        s = gt["So theo doi Cap The"]
+        self.assertEqual([s["D8"].value, s["K8"].value, s["I8"].value], ["Người Thử Một", "3/5", "1/2026/HLATMN/TATĐ"])
+        self.assertIn("của 1 học viên của CÔNG TY TNHH THỬ NGHIỆM XYZ", gt["Quyết Định"]["A8"].value)
+        self.assertIn("10/12/2026", gt["Quyết Định"]["A8"].value)
+
+    def test_scc(self):
+        _, wb, gt = self.tao("SCC")
+        self.assertEqual(len([n for n in wb.sheetnames if "SCC" in n]), 1)
+        self.assertEqual(gt["So theo doi - SCC (2)"]["C8"].value, "Người Thử Một")
+        self.assertEqual(gt["trang bia"]["A4"].value, "CÔNG TY TNHH THỬ NGHIỆM XYZ")
+
+    def test_scc_can_cu(self):
+        from sst.quyet_dinh import can_cu_scc, CanChonCanCu
+        self.assertEqual(can_cu_scc([date(2027, 1, 14)], CFG)["ma"], "TT19")
+        self.assertEqual(can_cu_scc([date(2027, 1, 15)], CFG)["ma"], "TT58")
+        with self.assertRaises(CanChonCanCu):
+            can_cu_scc([date(2027, 1, 14), date(2027, 1, 15)], CFG)
+        self.assertEqual(can_cu_scc([date(2027, 1, 14), date(2027, 1, 15)], CFG, "TT19")["ma"], "TT19")
+        _, _, gt = self.tao("SCC")
+        a5 = gt["Quyết Định"]["A5"].value
+        self.assertLess(a5.index("19/2016/TT-BYT"), a5.index("Căn cứ vào Giấy chứng nhận"))
+        self.assertNotIn("58/2026", a5)
+
+    def test_khong_ghi_de(self):
+        self.tao("25")
+        with self.assertRaises(FileExistsError):
+            tao_ho_so(self.goc, du_lieu(), "25", CFG)
+
+
+if __name__ == "__main__":
+    unittest.main()

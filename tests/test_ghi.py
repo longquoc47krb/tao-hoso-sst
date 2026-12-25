@@ -1,0 +1,134 @@
+import os, shutil, sys, tempfile, unittest, zipfile, io
+from datetime import date, datetime, time
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import openpyxl
+from sst.co_ban import BoDuLieu, HocVien, LopHoc, tai_cau_hinh
+from sst import ghi_du_lieu as g
+from sst.an_toan import DangMo
+
+CFG = tai_cau_hinh()
+# Cần thư mục 'mau' của dự án (file theo dõi giả số cuối 100 và file mẫu đã làm sạch)
+MAU = os.environ.get("SST_MAU") or os.path.join(os.path.dirname(__file__), "..", "mau")
+
+
+def du_lieu(cong_ty="CÔNG TY TNHH THỬ NGHIỆM XYZ", ky=date(2026, 12, 22)):
+    lop = [LopHoc("N1", "44", 1, ngay=[date(2026, 12, 14), date(2026, 12, 15)], giang_vien=["GV A"]),
+           LopHoc("N3-01", "44", 3, "KTAT làm việc trên cao", [date(2026, 12, 7)], giang_vien=["GV A"]),
+           LopHoc("N3-02", "44", 3, "KTAT hàn, cắt kim loại", [date(2026, 12, 8)], giang_vien=["GV A"]),
+           LopHoc("HC1", "25", 1, ngay=[date(2026, 12, 9)], giang_vien=["GV B"]),
+           LopHoc("DIEN-01", "62", 0, ngay=[date(2026, 12, 10)], giang_vien=["GV B"]),
+           LopHoc("SCC-01", "SCC", 0, ngay=[date(2026, 12, 11)], giang_vien=["GV C"], doi_tuong_scc="Người lao động")]
+    hv = HocVien(1, "Người Thử Một", date(1990, 5, 6), "Nam", chuc_vu="Thợ", don_vi=cong_ty, msnv="007",
+                 lop=[l.ma for l in lop], bac_dien="3/5")
+    hv2 = HocVien(2, "Người Thử Hai", 1988, "Nữ", chuc_vu="Thợ", don_vi=cong_ty, lop=["N1", "N3-01"])
+    return BoDuLieu(cong_ty=cong_ty, lop=lop, hoc_vien=[hv, hv2],
+                    so_qd={nd: (1, ky) for nd in ("44", "25", "62", "SCC")})
+
+
+@unittest.skipUnless(os.path.isdir(os.path.join(MAU, "HO SO HUAN LUYEN")), "không có thư mục mau")
+class Ghi(unittest.TestCase):
+    def setUp(self):
+        self.tam = tempfile.mkdtemp()
+        nam = os.path.join(self.tam, "HỒ SƠ NĂM 2026")
+        shutil.copytree(MAU, nam)
+        self.goc = os.path.join(nam, "HO SO HUAN LUYEN")
+
+    def tearDown(self):
+        shutil.rmtree(self.tam)
+
+    def chay(self, bo, nd, **kw):
+        kh = g.chuan_bi(self.goc, bo, nd, CFG, **kw)
+        g.thuc_hien(kh)
+        return kh
+
+    def test_so_va_tao_lai(self):
+        kh = self.chay(du_lieu(), "44")
+        cn = [m.so for m in kh.muc if m.loai == "cn44"]
+        the = [m.so_ghi for m in kh.muc if m.loai == "the44"]
+        self.assertEqual(cn, [101, 102])
+        self.assertEqual(the, ["1/2026/TATLĐ", "2/2026/TATLĐ", "3/2026/TATLĐ"])
+        p = g.file_theo_doi(self.goc, "44", 1)
+        ws = openpyxl.load_workbook(p)["Thong tin cap chung Nhan"]
+        self.assertEqual([ws["A8"].value, ws["B8"].value, ws["F8"].value], [101, "Người Thử Một", None])
+        self.assertEqual(ws["I8"].value, "Từ ngày 22/12/2026 đến ngày 21/12/2028")
+        lan2 = self.chay(du_lieu(), "44")
+        self.assertEqual(lan2.viec, [])
+        self.assertEqual([m.so for m in lan2.muc], [m.so for m in kh.muc])
+
+    def test_ba_nghi_dinh_con_lai(self):
+        self.assertEqual([m.so_ghi for m in self.chay(du_lieu(), "25").muc], ["101/N1-NĐ25/2026"])
+        self.assertEqual([m.so_ghi for m in self.chay(du_lieu(), "SCC").muc], ["101/2026-CNSCC"])
+        kh = self.chay(du_lieu(), "62")
+        self.assertEqual([m.so_ghi for m in kh.muc], ["1/2026/HLATMN/TATĐ"])
+        ws = openpyxl.load_workbook(kh.viec[0][0], read_only=True)["Thong tin cap the"]
+        self.assertEqual([ws["B18"].value, ws["E18"].value, ws["B16"].value], ["Người Thử Một", "3/5", None])
+
+    def test_nam_2027_tu_1(self):
+        kh = self.chay(du_lieu(ky=date(2027, 1, 5)), "25")
+        self.assertEqual(kh.muc[0].so, 1)
+
+    def test_giu_hinh_va_cong_thuc(self):
+        p = g.file_theo_doi(self.goc, "44", 1)
+        truoc = zipfile.ZipFile(p)
+        ten = set(truoc.namelist())
+        khac = {n: truoc.read(n) for n in ten if n.startswith("xl/worksheets/")}
+        truoc.close()
+        kh = self.chay(du_lieu(), "44")
+        sau = zipfile.ZipFile(p)
+        self.assertEqual(set(sau.namelist()), ten - ({"xl/calcChain.xml"} - set(sau.namelist())))
+        self.assertEqual(sum(sau.read(n) != b for n, b in khac.items()), 1)
+        self.assertTrue(os.listdir(os.path.join(self.goc, "SAO LUU APP")))
+
+    def test_file_dang_mo(self):
+        p = g.file_theo_doi(self.goc, "44", 1)
+        with open(p, "rb") as f:
+            truoc = f.read()
+        kh = g.chuan_bi(self.goc, du_lieu(), "44", CFG)
+        khoa_file = os.path.join(os.path.dirname(p), "~$" + os.path.basename(p))
+        excel = None
+        if sys.platform == "win32":
+            excel = open(p, "rb")
+        else:
+            open(khoa_file, "w").close()
+        with self.assertRaises(DangMo):
+            g.thuc_hien(kh)
+        if excel:
+            excel.close()
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), truoc)
+        self.assertFalse(any(os.path.exists(v[0]) for v in kh.viec if v[2] is None))
+
+    def test_cong_ty_ten_gan_giong(self):
+        self.chay(du_lieu(), "44")
+        with self.assertRaises(g.CanChon):
+            g.chuan_bi(self.goc, du_lieu("Công ty Thử Nghiệm XY"), "44", CFG)
+
+    def test_dang_ngay(self):
+        d = lambda *x: [date(2026, 12, i) for i in x]
+        self.assertEqual(g.ngay_dai(d(14, 15, 16)), "14/12/2026 đến 16/12/2026")
+        self.assertEqual(g.ngay_ngan(d(14, 15, 16)), "14-16/12/2026")
+        self.assertEqual(g.ngay_dai(d(14, 15, 17)), "14,15,17/12/2026")
+
+class CongThucChung(unittest.TestCase):
+    def test_ghi_de_o_goc(self):
+        from sst.xlsx_va import So
+        wb = openpyxl.Workbook()
+        wb.active.title = "S"
+        for r in (1, 2, 3):
+            wb.active[f"B{r}"] = "x"
+        b = io.BytesIO(); wb.save(b)
+        so = So(b.getvalue())
+        sh = so.sheet("S")
+        sh.ghi(1, "A", cong_thuc="PROPER(B1)")
+        sh.ghi(2, "A", cong_thuc="x"); sh.ghi(3, "A", cong_thuc="x")
+        f = lambda r: sh._o(r)["A"].find("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}f")
+        f(1).set("t", "shared"); f(1).set("si", "0"); f(1).set("ref", "A1:A3")
+        for r in (2, 3):
+            f(r).set("t", "shared"); f(r).set("si", "0"); f(r).text = None
+        sh.ghi(1, "A", "mới")
+        ws = openpyxl.load_workbook(io.BytesIO(so.luu()))["S"]
+        self.assertEqual([ws["A1"].value, ws["A2"].value, ws["A3"].value], ["mới", "=PROPER(B2)", "=PROPER(B3)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

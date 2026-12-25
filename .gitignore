@@ -1,0 +1,19 @@
+# Python và bản đóng gói
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# Dữ liệu, biểu mẫu, tài liệu nội bộ (repo công khai)
+*.xlsx
+*.xls
+*.docx
+*.png
+mau/
+file_nhap/
+SAO LUU*/
+
+# Cấu hình thật có họ tên giảng viên; xem cau_hinh.mau.json
+cau_hinh.json

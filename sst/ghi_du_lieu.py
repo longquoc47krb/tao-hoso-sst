@@ -1,0 +1,335 @@
+"""Ghi file theo dõi và file thẻ (mục 4.1, 4.2, 4.6-4.8). Cấp số ngay lúc đọc file."""
+import difflib
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from .an_toan import ghi_nhieu_file
+from .cap_so import so_ke_tiep, dang_ghi
+from .co_ban import chuan, khoa
+from .xlsx_va import So
+
+TRANG_TINH = "Thong tin cap chung Nhan"
+TRANG_THE = "Thong tin cap the"
+THU_MUC = {"44": "HO SO HUAN LUYEN", "25": "HO SO NĐ25", "62": "HO SO DIEN NĐ62", "SCC": "HO SO SO CAP CUU"}
+
+
+class CanChon(Exception):
+    """Tên công ty gần giống file đã có: người dùng phải chọn."""
+
+    def __init__(self, loai, ung_vien):
+        super().__init__("Có file tên gần giống: " + ", ".join(os.path.basename(x) for x in ung_vien))
+        self.loai, self.ung_vien = loai, ung_vien
+
+
+# ---------- ngày tháng ----------
+def ngay_dai(ds):
+    ds = sorted(set(ds))
+    if len(ds) == 1:
+        return f"{ds[0]:%d/%m/%Y}"
+    lien = all((b - a).days == 1 for a, b in zip(ds, ds[1:]))
+    return f"{ds[0]:%d/%m/%Y} đến {ds[-1]:%d/%m/%Y}" if lien else ngay_ngan(ds)
+
+
+def ngay_ngan(ds):
+    ds = sorted(set(ds))
+    if len(ds) > 2 and len({(d.year, d.month) for d in ds}) == 1 and (ds[-1] - ds[0]).days == len(ds) - 1:
+        return f"{ds[0]:%d}-{ds[-1]:%d/%m/%Y}"
+    nhom = []
+    for d in ds:
+        if nhom and (nhom[-1][-1].month, nhom[-1][-1].year) == (d.month, d.year):
+            nhom[-1].append(d)
+        else:
+            nhom.append([d])
+    return ",".join(",".join(f"{d:%d}" for d in g) + f"/{g[0]:%m/%Y}" for g in nhom)
+
+
+def ky_chu(d):
+    return f"TP.Hồ Chí Minh, Ngày {d:%d} tháng {d:%m} năm {d:%Y}"
+
+
+def het_han(tu, nam):
+    try:
+        moc = tu.replace(year=tu.year + nam)
+    except ValueError:                       # 29/02
+        moc = tu.replace(year=tu.year + nam, day=28) + timedelta(1)
+    return moc - timedelta(1)
+
+
+def thoi_han(tu, nam):
+    return f"Từ ngày {tu:%d/%m/%Y} đến ngày {het_han(tu, nam):%d/%m/%Y}"
+
+
+# ---------- hồ sơ cần cấp ----------
+@dataclass
+class Muc:
+    hv: object
+    lop: object
+    ngay: list
+    ky: date
+    loai: str                    # cn44 | the44 | cn25 | the62 | scc
+    so: int = 0
+    so_ghi: str = ""
+    da_co: bool = False          # đã ghi từ lần trước, dùng lại số
+
+
+def ngay_hoc(bo, hv, lop):
+    buoi = [b.ngay for b in bo.buoi if lop.ma in b.lop and b.trang_thai == "Đã học" and hv.stt not in b.vang]
+    return sorted(set(buoi or lop.ngay))
+
+
+def cac_muc(bo, nghi_dinh):
+    loai_cua = {"25": "cn25", "62": "the62", "SCC": "scc"}
+    ds = []
+    for lop in bo.lop:
+        if lop.nghi_dinh != nghi_dinh or (nghi_dinh == "44" and lop.nhom == 4):
+            continue
+        ky = lop.ngay_ky or (bo.so_qd.get(nghi_dinh) or (None, None))[1]
+        if not ky:
+            raise ValueError(f"Lớp {lop.ma}: chưa có ngày quyết định / ngày ký.")
+        for hv in bo.hoc_vien:
+            if lop.ma not in hv.lop:
+                continue
+            ngay = ngay_hoc(bo, hv, lop)
+            if not ngay:
+                raise ValueError(f"{hv.ho_ten} - lớp {lop.ma}: chưa có ngày học thật.")
+            loai = loai_cua.get(nghi_dinh) or ("the44" if lop.nhom == 3 else "cn44")
+            ds.append(Muc(hv, lop, ngay, ky, loai))
+    return ds
+
+
+# ---------- tìm file ----------
+def _tim(thu_muc, mau):
+    if not os.path.isdir(thu_muc):
+        return []
+    return [os.path.join(thu_muc, f) for f in sorted(os.listdir(thu_muc))
+            if not f.startswith("~$") and re.fullmatch(mau, khoa(f))]
+
+
+def thu_muc_nghi_dinh(goc, nd):
+    """goc: thư mục HO SO HUAN LUYEN; các thư mục khác nằm cạnh nó."""
+    if nd == "44":
+        return goc
+    cha = os.path.dirname(os.path.normpath(goc))
+    co = _tim(cha, re.escape(khoa(THU_MUC[nd])))
+    if not co:
+        raise FileNotFoundError(f"Không thấy thư mục {THU_MUC[nd]} cạnh {os.path.basename(goc)}.")
+    return co[0]
+
+
+def file_theo_doi(goc, nd, nhom=0):
+    mau = {"44": rf"theo doi cap chung nhan nhom {nhom}[ .].*xlsx", "25": r"theo doi cap chung nhan nd25.*xlsx",
+           "SCC": r"theo doi cap chung nhan scc.*xlsx"}[nd]
+    co = _tim(thu_muc_nghi_dinh(goc, nd), mau)
+    if len(co) != 1:
+        raise FileNotFoundError(f"Cần đúng một file theo dõi {nd} {nhom or ''} trong thư mục, thấy {len(co)}.")
+    return co[0]
+
+
+def file_the(goc, nd, cong_ty, chon=None):
+    """(đường dẫn file thẻ của công ty, file mẫu nếu phải tạo mới)."""
+    if nd == "44":
+        d, dau, mau = os.path.join(goc, f"THE AT {os.path.basename(os.path.dirname(os.path.normpath(goc)))[-4:]}"), \
+            "THE AT ", r"0 the at mau.*xlsx"
+        if not os.path.isdir(d):
+            co = _tim(goc, r"the at \d{4}")
+            if not co:
+                raise FileNotFoundError("Không thấy thư mục THE AT <năm>.")
+            d = co[-1]
+    else:
+        d, dau, mau = os.path.join(thu_muc_nghi_dinh(goc, "62"), "TH ATD"), "THE ATD NĐ62 ", r"the atd nd62 mau.*xlsx"
+    moi = os.path.join(d, dau + re.sub(r'[\\/:*?"<>|]', " ", cong_ty).strip() + ".xlsx")
+    goc_mau = _tim(d, mau)
+    if chon:
+        return chon, None
+    co = _tim(d, khoa(dau) + r".*\.xlsx")
+    ten = lambda p: khoa(os.path.splitext(os.path.basename(p))[0])[len(khoa(dau)):].strip()
+    for p in co:
+        if ten(p) == khoa(os.path.splitext(os.path.basename(moi))[0])[len(khoa(dau)):].strip():
+            return p, None
+    bo_chu = lambda s: re.sub(r"\b(cong ty|cty|tnhh|co phan|cp|mtv|mot thanh vien)\b|\W", "", s)
+    gan = [p for p in co if p not in goc_mau and
+           difflib.SequenceMatcher(None, bo_chu(ten(p)), bo_chu(khoa(cong_ty))).ratio() >= 0.8]
+    if gan:
+        raise CanChon(nd, gan)
+    if not goc_mau:
+        raise FileNotFoundError(f"Không thấy file mẫu thẻ trong {d}.")
+    return moi, goc_mau[0]
+
+
+# ---------- ghi ----------
+TIEU_DE = {
+    "cn44": (4, {"A": "so cc", "B": "ho va ten", "C": "nam/nu", "D": "sinh", "E": "chuc vu", "F": "cmnd",
+                 "G": "don vi", "H": "ngay hl", "I": "thoi han", "J": "ngay ki", "K": "quoc tich", "L": "ngay hl"}),
+    "cn25": (4, {"A": "so cc", "B": "ho va ten", "C": "nam/nu", "D": "sinh", "E": "chuc vu", "F": "cmnd",
+                 "G": "don vi", "H": "ngay hl", "I": "ngay ki", "J": "phu trach", "K": "ngay lam", "L": "quoc tich"}),
+    "scc": (2, {"A": "so cc", "B": "ho va ten", "C": "sinh", "D": "cmnd", "E": "chuc vu", "F": "msnv",
+                "G": "cong ty", "H": "ngay hl", "I": "thoi han", "J": "ngay ki"}),
+    "the44": (3, {"A": "so cc", "B": "ho va ten", "C": "sinh", "D": "chuc vu", "E": "noi dung", "F": "don vi",
+                  "G": "ngay hl", "H": "thoi han", "I": "ngay ki", "J": "ngay hl", "K": "ngay cap"}),
+    "the62": (3, {"A": "so cc", "B": "ho va ten", "C": "cong viec", "D": "cty", "E": "bac", "F": "cap ngay",
+                  "G": "ngay cap", "H": "nam sinh"}),
+}
+# (dòng dữ liệu đầu tiên, cột chứa năm ký)
+VI_TRI = {"cn44": (5, "J"), "cn25": (5, "I"), "scc": (4, "J"), "the44": (16, "I"), "the62": (18, "F")}
+
+
+def _kiem_tieu_de(sh, loai, ten_file):
+    dong, cot = TIEU_DE[loai]
+    for c, can in cot.items():
+        if can not in khoa(sh.gia_tri(dong, c)):
+            raise ValueError(f"{ten_file}: cột {c} dòng {dong} không phải '{can}'. Kiểm tra lại file, app chưa ghi gì.")
+
+
+def _nam(v):
+    if isinstance(v, (int, float)):
+        return (date(1899, 12, 30) + timedelta(int(v))).year
+    m = re.findall(r"20\d\d", str(v or ""))
+    return int(m[-1]) if m else None
+
+
+def _so(v):
+    m = re.match(r"\s*(\d+)", str(v if v is not None else ""))
+    return int(m[1]) if m else None
+
+
+def _gia_tri(m, bo, cfg, nguoi_pt):
+    """{cột: giá trị} theo đúng bảng cột của từng loại. Cột CCCD luôn để trống."""
+    h, l = m.hv, m.lop
+    dai, ngan = ngay_dai(m.ngay), ngay_ngan(m.ngay)
+    sinh = h.ngay_sinh
+    if m.loai == "cn44":
+        han = cfg["nhom_44"][str(l.nhom)]["han_nam"]
+        return {"A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
+                "H": dai, "I": thoi_han(m.ky, han), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
+    if m.loai == "cn25":
+        return {"A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
+                "H": dai, "I": ky_chu(m.ky), "J": nguoi_pt, "K": date.today(), "L": h.quoc_tich,
+                "M": f"Nhóm {l.nhom}"}
+    if m.loai == "scc":
+        return {"A": m.so, "B": h.ho_ten, "C": sinh, "E": h.chuc_vu, "F": h.msnv, "G": h.don_vi,
+                "H": dai, "I": thoi_han(m.ky, cfg.get("han_scc_nam", 1)), "J": ky_chu(m.ky), "K": h.quoc_tich,
+                "L": dai, "M": m.ky, "O": ", ".join(l.giang_vien)}
+    if m.loai == "the44":
+        han = cfg["nhom_44"]["3"]["han_nam"]
+        return {"A": m.so, "B": h.ho_ten, "C": sinh, "D": h.chuc_vu, "E": f"Nhóm 3 - {l.noi_dung}",
+                "F": h.don_vi, "G": dai, "H": f"Thẻ có giá trị đến ngày {het_han(m.ky, han):%d/%m/%Y}",
+                "I": f"Ngày {m.ky:%d} tháng {m.ky:%m} năm {m.ky:%Y}", "J": ngan, "K": f"{m.ky:%d/%m/%Y}",
+                "L": nguoi_pt, "M": date.today()}
+    return {"A": m.so, "B": h.ho_ten, "C": h.chuc_vu, "D": h.don_vi, "E": h.bac_dien,
+            "F": f"Cấp ngày {m.ky:%d} tháng {m.ky:%m} năm {m.ky:%Y}", "G": f"{m.ky:%d/%m/%Y}",
+            "H": sinh, "I": dai, "J": ngan}
+
+
+def _trung(sh, r, m, v):
+    """Dòng r đã là đúng hồ sơ này (cùng người, công ty, ngày học, nội dung)?"""
+    cot = {"cn44": ("B", "D", "G", "H"), "cn25": ("B", "D", "G", "H"), "scc": ("B", "C", "G", "H"),
+           "the44": ("B", "C", "F", "G", "E"), "the62": ("B", "H", "D", "I")}[m.loai]
+
+    def dang(x):
+        if isinstance(x, date):
+            x = (x - date(1899, 12, 30)).days
+        return khoa(x)
+    return all(dang(sh.gia_tri(r, c)) == dang(v.get(c)) for c in cot)
+
+
+@dataclass
+class KeHoach:
+    viec: list = field(default_factory=list)      # (đường dẫn, byte mới, byte cũ)
+    muc: list = field(default_factory=list)
+    canh_bao: list = field(default_factory=list)
+    ghi_chu: list = field(default_factory=list)   # [(đường dẫn, sheet, [(dòng, {cột: giá trị})])]
+
+
+def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi_pt=None):
+    """Chuẩn bị toàn bộ nội dung trong bộ nhớ; chưa đổi file nào."""
+    kh = KeHoach(muc=cac_muc(bo, nghi_dinh))
+    nguoi_pt = bo.phu_trach if nguoi_pt is None else nguoi_pt
+    nhom_file = {}
+    for m in kh.muc:
+        khoa_file = (m.loai, m.lop.nhom if m.loai == "cn44" else 0)
+        nhom_file.setdefault(khoa_file, []).append(m)
+    for (loai, nhom), ds in sorted(nhom_file.items()):
+        mau = None
+        if loai in ("the44", "the62"):
+            p, mau = file_the(goc, nghi_dinh, bo.cong_ty, chon_file_the)
+            trang = TRANG_THE
+        else:
+            p, trang = file_theo_doi(goc, nghi_dinh, nhom), TRANG_TINH
+        with open(mau or p, "rb") as f:
+            cu = f.read()
+        so = So(cu)
+        sh = so.sheet(trang)
+        ten_file = os.path.basename(mau or p)
+        _kiem_tieu_de(sh, loai, ten_file)
+        dau, cot_nam = VI_TRI[loai]
+        if loai in ("the44", "the62") and mau:
+            sh.xoa_tu(dau if loai == "the44" else 16,          # bỏ dòng ví dụ của file mẫu
+                      None if loai == "the62" else set("ABCDEFGHIJKLMNO"))
+        cuoi = sh.dong_cuoi("B", dau)
+        co_san = [(r, _so(sh.gia_tri(r, "A")), _nam(sh.gia_tri(r, cot_nam))) for r in range(dau, cuoi + 1)
+                  if str(sh.gia_tri(r, "B") or "").strip() and _so(sh.gia_tri(r, "A")) is not None]
+        for m in ds:                                           # tạo lại thì dùng số cũ
+            v = _gia_tri(m, bo, cfg, nguoi_pt)
+            for r, s, _ in co_san:
+                if _trung(sh, r, m, v):
+                    m.so, m.da_co = s, True
+                    break
+        for nam in sorted({m.ky.year for m in ds}):
+            da_cap = [(s, n or nam) for _, s, n in co_san]
+            tiep, cb = so_ke_tiep(da_cap, nam)
+            bd = (so_bat_dau or {}).get((loai, nhom))
+            dung = {s for s, n in da_cap if n == nam}
+            if cb:
+                kh.canh_bao.append(f"{ten_file}: {cb}")
+            if bd:
+                if dung and bd > max(dung) + 1:
+                    kh.canh_bao.append(f"{ten_file}: số bắt đầu {bd} bỏ cách số sau {max(dung)}.")
+                tiep = bd
+            for m in ds:
+                if m.da_co or m.ky.year != nam:
+                    continue
+                while tiep in dung:
+                    kh.canh_bao.append(f"{ten_file}: số {tiep} đã có người, bỏ qua.")
+                    tiep += 1
+                m.so = tiep
+                dung.add(tiep)
+                tiep += 1
+        for m in ds:
+            m.so_ghi = dang_ghi(m.so, loai, m.ky.year, m.lop.nhom)
+        moi = [m for m in ds if not m.da_co]
+        if not moi:
+            continue
+        mau_dong = cuoi if cuoi >= dau else dau
+        kieu = {c: sh.kieu(mau_dong, c) for c in "ABCDEFGHIJKLMNO"}
+        dong_ghi = []
+        for i, m in enumerate(moi):
+            r = cuoi + 1 + i
+            if str(sh.gia_tri(r, "B") or "").strip():
+                raise RuntimeError(f"{ten_file}: dòng {r} đã có dữ liệu, không ghi đè.")
+            v = _gia_tri(m, bo, cfg, nguoi_pt)
+            for c, gt in v.items():
+                sh.ghi(r, c, gt, kieu.get(c))
+            if loai == "the44":
+                sh.ghi(r, "N", m.hv.ho_ten.title(), kieu.get("N"), f"PROPER(B{r})")
+                sinh = m.hv.ngay_sinh
+                sh.ghi(r, "O", sinh if isinstance(sinh, int) else f"{sinh:%d/%m/%Y}", kieu.get("O"),
+                       f'IF(LEN(C{r})=4,C{r},TEXT(C{r},"dd/mm/yyyy"))')
+            dong_ghi.append((r, v))
+        kh.viec.append((p, so.luu(), None if mau else cu))
+        kh.ghi_chu.append((p, trang, dong_ghi))
+    return kh
+
+
+def thuc_hien(kh):
+    """Ghi các file đã chuẩn bị, đọc lại so khớp, lỗi thì khôi phục."""
+    can = {p: (trang, dong) for p, trang, dong in kh.ghi_chu}
+
+    def kiem(p, du_lieu):
+        trang, dong = can[p]
+        sh = So(du_lieu).sheet(trang)
+        for r, v in dong:
+            if sh.gia_tri(r, "A") != v["A"] or chuan(sh.gia_tri(r, "B")) != chuan(v["B"]):
+                raise RuntimeError(f"Đọc lại {os.path.basename(p)} dòng {r} không khớp, đã khôi phục.")
+    return ghi_nhieu_file(kh.viec, kiem)

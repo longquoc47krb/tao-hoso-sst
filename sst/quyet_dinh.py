@@ -1,0 +1,496 @@
+"""File quyết định của 4 loại hồ sơ (mục 4.3, 4.6-4.8), dựng từ file mẫu."""
+import os
+import re
+from .co_ban import chuan, khoa
+from .cap_so import so_quyet_dinh
+from .ghi_du_lieu import (thu_muc_nghi_dinh, file_theo_doi, TRANG_TINH, TRANG_THE, ngay_dai, ngay_ngan)
+from .xlsx_va import So
+
+THANG = {"44": "HO SO HL THEO DOI THANG {t}", "25": "SO THEO DOI THANG {t}",
+         "62": "HO SO DIEN THANG {t}", "SCC": "SO THEO DOI SCC THANG {t}"}
+TEN_FILE = {"44": "QĐ-{so}- {t} {cty}", "25": "QD {so}- {t} ND25 - {cty}",
+            "62": "QĐ-{so}- {t} NĐ62 {cty}", "SCC": "QĐ {so}-{t}-SCC {cty}"}
+MAU = {"44": r"qd-00- \d\d mau\.xlsx", "25": r"qd 00- 00 nd25 - mau\.xlsx",
+       "62": r"qd-00 - 00 nd62 mau\.xlsx", "SCC": r"qd 00-\d\d-scc mau\.xlsx"}
+NHOM_TEN = {1: "Nhóm 1 : Người làm công tác quản lý", 2: "Nhóm 2 : Người làm công tác an toàn",
+            5: "Nhóm 5 : Người làm công tác y tế", 6: "Nhóm 6 : Mạng lưới an toàn vệ sinh viên"}
+
+
+def _sach(s):
+    return re.sub(r'[\\/:*?"<>|]', " ", s).strip()
+
+
+def _tim_file(thu_muc, mau):
+    if not os.path.isdir(thu_muc):
+        return []
+    return [os.path.join(thu_muc, f) for f in sorted(os.listdir(thu_muc)) if re.fullmatch(mau, khoa(f))]
+
+
+def file_mau(goc, nd, thang):
+    d = thu_muc_nghi_dinh(goc, nd)
+    thu = [os.path.join(d, THANG[nd].format(t=f"{t:02d}")) for t in [thang] + list(range(12, 0, -1))]
+    for x in ([d] if nd in ("25", "62") else thu):
+        co = _tim_file(x, MAU[nd])
+        if co:
+            return co[0]
+    raise FileNotFoundError(f"Không thấy file mẫu quyết định trong {d}.")
+
+
+def duong_dan_qd(goc, bo, nd):
+    stt, ngay = bo.so_qd[nd]
+    d = os.path.join(thu_muc_nghi_dinh(goc, nd), THANG[nd].format(t=f"{ngay.month:02d}"))
+    ten = TEN_FILE[nd].format(so=f"{stt:02d}", t=f"{ngay.month:02d}", cty=_sach(bo.cong_ty)) + ".xlsx"
+    return os.path.join(d, ten)
+
+
+def canh_bao_trung_so(goc, bo, nd):
+    """Số quyết định đã dùng trong tháng."""
+    stt, ngay = bo.so_qd[nd]
+    d = os.path.dirname(duong_dan_qd(goc, bo, nd))
+    if not os.path.isdir(d):
+        return []
+    co = [f for f in os.listdir(d)
+          if (m := re.match(r"qd[- ]+(\d+)", khoa(f))) and int(m[1]) == stt and "mau" not in khoa(f)]
+    return [f"Số quyết định {stt:02d} đã dùng trong tháng {ngay.month:02d}: {', '.join(co)}"] if co else []
+
+
+# ---------- tiện ích dựng ----------
+def _lay(so, dau):
+    """Tên sheet bắt đầu bằng `dau`, bỏ qua khoảng trắng thừa."""
+    return next((n for n in so.sheets if khoa(n).replace(" (", "(").startswith(dau.rstrip().replace(" (", "("))
+                 and not (dau == "trang bia " and "(" in n)), None)
+
+
+def _xoa(so, ten):
+    if ten in so.sheets:
+        so.xoa_sheet(ten)
+
+
+def _sinh(v):
+    return str(v) if isinstance(v, int) else f"{v:%d/%m/%Y}"
+
+
+def _tra(k, o, rong, cot, dung_sai="FALSE"):
+    return f"VLOOKUP({o},'[{k}]{rong[0]}'!$A:${rong[1]},{cot},{dung_sai})"
+
+
+def _ct_sinh(k, o, rong, cot):
+    v = _tra(k, o, rong, cot)
+    return f'IF(LEN({v})=4,{v}&"",TEXT({v},"dd/mm/yyyy"))'
+
+
+def _rel(tu_file, den_file):
+    return os.path.relpath(den_file, os.path.dirname(tu_file)).replace(os.sep, "/")
+
+
+def _ngay_chu(d):
+    return f"ngày {d:%d} tháng {d:%m} năm {d:%Y}"
+
+
+def _so_va_ngay(sh, bo, nd):
+    stt, ngay = bo.so_qd[nd]
+    sh.thay(2, "A", r"Số:\s*(\S+)", so_quyet_dinh(stt, ngay))
+    sh.thay(2, "B", r"ngày\s+\d+\s+tháng\s+\d+\s+năm\s+\d{4}", _ngay_chu(ngay))
+
+
+def _bia(so, ten_o, nam):
+    """Ghi lại các ô công ty / GCT / năm trên hai trang bìa. ten_o: {(đầu tên sheet, ô): (giá trị, công thức)}."""
+    for (dau, o), (v, ct) in ten_o.items():
+        sh = so.sheet(_lay(so, dau))
+        cot, r = o[0], int(o[1:])
+        sh.ghi(r, cot, v, sh.kieu(r, cot), ct)
+    for ten in so.sheets:
+        if khoa(ten).startswith("trang bia"):
+            sh = so.sheet(ten)
+            for r in list(sh.hang):
+                if re.fullmatch(r"Năm \d{4}", chuan(sh.gia_tri(r, "A"))):
+                    sh.thay(r, "A", r"\d{4}", str(nam))
+
+
+def _danh_sach(sh, dau_tu, chan_tu, hang):
+    """Dựng phần học viên: hang = [(dòng mẫu, giá trị)]. dau_tu: dòng dữ liệu đầu."""
+    chan = sh.tim_dong(*chan_tu, tu_dong=dau_tu)
+    if not chan:
+        raise ValueError("File mẫu không có phần chữ ký như mong đợi.")
+    return sh.dung_lai(dau_tu, chan, hang)
+
+
+def _can(sh, dong, cot, tu, ten):
+    if tu not in khoa(sh.gia_tri(dong, cot)):
+        raise ValueError(f"Mẫu quyết định: sheet '{ten}' ô {cot}{dong} không phải '{tu}'. App chưa ghi gì.")
+
+
+def _ngay_nhom(muc):
+    return tuple(sorted(set(muc.ngay)))
+
+
+def _gv(muc):
+    return ", ".join(dict.fromkeys(g for m in muc for g in m.lop.giang_vien))
+
+
+def _nhan(so, goc_ten, n):
+    """n sheet giống sheet goc_ten."""
+    ten = [goc_ten]
+    for i in range(2, n + 1):
+        moi = f"{goc_ten.strip()[:27]} ({i})"
+        so.nhan_sheet(goc_ten, moi)
+        ten.append(moi)
+    return ten
+
+
+# ---------- NĐ 44 ----------
+def _qd44(so, goc, bo, muc, dich, cfg):
+    stt, ngay = bo.so_qd["44"]
+    nam = ngay.year
+    lk, so_lk = [], {}
+
+    def lien_ket(p, trang):
+        if p not in so_lk:
+            lk.append((_rel(dich, p), trang))
+            so_lk[p] = len(lk)
+        return so_lk[p]
+
+    for ten in [n for n in so.sheets if khoa(n).startswith("so theo doi cap the (")]:
+        so.xoa_sheet(ten)
+
+    sh = so.sheet("Quyết Định")
+    _so_va_ngay(sh, bo, "44")
+    sh.thay(7, "A", r"học viên của (CÔNG.*?) đã hoàn thành", bo.cong_ty)
+    sh.ghi(3, "A", f"(Số GCT: {bo.gct or '_______ '})", sh.kieu(3, "A"),
+           "\"(Số GCT: \"&IF(ISBLANK('GHI CHÚ'!B3),\"_______ \",'GHI CHÚ'!B3)&\")\"")
+
+    # sổ cấp chứng nhận (nhóm 1, 2, 5, 6)
+    cn = [m for m in muc if m.loai == "cn44"]
+    ten = _lay(so, "so theo doi cap chung nhan")
+    if not cn:
+        _xoa(so, ten)
+    else:
+        sh = so.sheet(ten)
+        _can(sh, 7, "D", "ho va ten", ten)
+        mau_nhom, mau_dong = sh.mau_hang(8), sh.mau_hang(9)
+        hang = []
+        for nhom in (1, 2, 5, 6):
+            ds = sorted((m for m in cn if m.lop.nhom == nhom), key=lambda m: m.so)
+            if not ds:
+                continue
+            p = file_theo_doi(goc, "44", nhom)
+            k = lien_ket(p, TRANG_TINH)
+            rong = (TRANG_TINH, "M")
+            hang.append((mau_nhom, {"B": (NHOM_TEN[nhom], None)}))
+            for i, m in enumerate(ds, 1):
+                hang.append((mau_dong, {"B": (i, None), "C": (m.so, None),
+                                        "D": (m.hv.ho_ten, k), "E": (_sinh(m.hv.ngay_sinh), k),
+                                        "F": (m.hv.chuc_vu, k), "G": (m.hv.don_vi, k),
+                                        "H": (ngay_ngan(m.ngay), k), "I": ("Đạt", None),
+                                        "J": (m.so_ghi, ("so", nhom))}))
+        so_dong = _cong_thuc_hang(hang, {"D": 2, "F": 5, "G": 7, "H": 12}, "M", "E", 4, "C")
+        _danh_sach(sh, 8, ("thu truong",), so_dong(8))
+        sh.ghi(3, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(3, "A"))
+        sh.ghi(5, "A", f"3. Giảng viên huấn luyện : {_gv(cn)}", sh.kieu(5, "A"))
+        sh.thay(1, "B", r"NĂM\s+(\d{4})", str(nam))
+
+    # mỗi nội dung nhóm 3 một sổ thẻ
+    the = [m for m in muc if m.loai == "the44"]
+    ten = _lay(so, "so theo doi cap the")
+    if not the:
+        _xoa(so, ten)
+    else:
+        noi_dung = list(dict.fromkeys(m.lop.noi_dung for m in the))
+        cac_ten = _nhan(so, ten, len(noi_dung))
+        p = bo.file_the["44"]
+        k = lien_ket(p, TRANG_THE)
+        rong = (TRANG_THE, "P")
+        for ten_sheet, nd in zip(cac_ten, noi_dung):
+            sh = so.sheet(ten_sheet)
+            _can(sh, 8, "D", "ho va ten", ten_sheet)
+            mau = sh.mau_hang(9)
+            ds = sorted((m for m in the if m.lop.noi_dung == nd), key=lambda m: m.so)
+            hang = []
+            for i, m in enumerate(ds, 1):
+                r = 8 + i
+                o = f"C{r}"
+                hang.append((mau, {
+                    "B": (i, None), "C": (m.so, None),
+                    "D": (m.hv.ho_ten, _tra(k, o, rong, 2)), "E": (_sinh(m.hv.ngay_sinh), _ct_sinh(k, o, rong, 3)),
+                    "F": (m.hv.chuc_vu, _tra(k, o, rong, 4)), "G": (f"{m.ky:%d/%m/%Y}", _tra(k, o, rong, 11)),
+                    "H": (m.so_ghi, f'{o}&"/{m.ky.year}/TATLĐ"'),
+                    "I": (ngay_ngan(m.ngay), _tra(k, o, rong, 10))}))
+            _danh_sach(sh, 9, ("thu truong",), hang)
+            sh.ghi(3, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(3, "A"))
+            sh.ghi(5, "A", f"3. Giảng viên huấn luyện :  {_gv(ds)}", sh.kieu(5, "A"))
+            sh.ghi(6, "A", f"4. Đối tượng huấn luyện : Nhóm 3 - {nd}", sh.kieu(6, "A"))
+            sh.thay(1, "A", r"NĂM\s+(\d{4})", str(nam))
+
+    # nhóm 4: ghi thẳng giá trị
+    ds4 = [(h, l) for l in bo.lop if l.nghi_dinh == "44" and l.nhom == 4 for h in bo.hoc_vien if l.ma in h.lop]
+    ten = _lay(so, "so theo doi - nhom 4")
+    if not ds4:
+        _xoa(so, ten)
+    else:
+        from .ghi_du_lieu import ngay_hoc
+        sh = so.sheet(ten)
+        _can(sh, 6, "B", "ho va ten", ten)
+        mau = sh.mau_hang(8)
+        hang = []
+        for i, (h, l) in enumerate(ds4, 1):
+            hang.append((mau, {c: (v, None) for c, v in zip("ABCDEFG", (
+                i, h.ho_ten, _sinh(h.ngay_sinh), h.chuc_vu, h.don_vi, ngay_ngan(ngay_hoc(bo, h, l)), "Đạt"))}))
+        _danh_sach(sh, 7, ("thu truong",), hang)
+        sh.ghi(2, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(2, "A"))
+        gv = ", ".join(dict.fromkeys(g for _, l in ds4 for g in l.giang_vien))
+        sh.ghi(4, "A", f"3. Giảng viên huấn luyện : {gv}", sh.kieu(4, "A"))
+        sh.thay(1, "A", r"NĂM\s+(\d{4})", str(nam))
+
+    g = so.sheet("GHI CHÚ")
+    g.ghi(1, "A", bo.phu_trach, g.kieu(1, "A"))
+    g.ghi(1, "B", ngay, g.kieu(1, "B"))
+    g.ghi(2, "B", bo.cong_ty, g.kieu(2, "B"))
+    g.ghi(3, "B", bo.gct, g.kieu(3, "B"))
+    _bia(so, {("trang bia", "A4"): (bo.cong_ty, "'GHI CHÚ'!B2"),
+              ("trang bia (2)", "A4"): (f"Số GCT: {bo.gct or '__________'}",
+                                        "\"Số GCT: \"&IF('GHI CHÚ'!B3=\"\",\"__________\",'GHI CHÚ'!B3)"),
+              ("trang bia (2)", "A5"): (bo.cong_ty, "'trang bia'!A4")}, nam)
+    return lk
+
+
+def _cong_thuc_hang(hang, cot_tra, cuoi, cot_sinh, so_sinh, cot_so):
+    """Đổi ký hiệu liên kết trong các dòng sổ chứng nhận thành công thức theo số dòng thật."""
+    def lam(dau):
+        kq = []
+        for i, (mau, gia) in enumerate(hang):
+            o = f"{cot_so}{dau + i}"
+            moi = {}
+            for c, (v, k) in gia.items():
+                if k is None:
+                    ct = None
+                elif isinstance(k, tuple):
+                    ct = f'{o}&"/N{k[1]}/{v.rsplit("/", 1)[1]}"'
+                elif c == cot_sinh:
+                    ct = _ct_sinh(k, o, (TRANG_TINH, cuoi), so_sinh)
+                else:
+                    ct = _tra(k, o, (TRANG_TINH, cuoi), cot_tra[c])
+                moi[c] = (v, ct)
+            kq.append((mau, moi))
+        return kq
+    return lam
+
+
+# ---------- NĐ 25 ----------
+def _qd25(so, goc, bo, muc, dich, cfg):
+    stt, ngay = bo.so_qd["25"]
+    for ten in [n for n in so.sheets if "mo lop" in khoa(n)]:
+        so.xoa_sheet(ten)
+    p = file_theo_doi(goc, "25")
+    rong = (TRANG_TINH, "M")
+    s1 = so.sheet("Sheet1")
+    gv = _gv(muc)
+    for r, v in enumerate((bo.cong_ty, bo.dia_chi, gv, bo.gct), 1):
+        s1.ghi(r, "B", v, s1.kieu(r, "B"))
+    for nhom in (1, 2, 3):
+        ten = _lay(so, f"danh sach n{nhom}")
+        ds = [m for m in muc if m.lop.nhom == nhom]
+        if not ds:
+            _xoa(so, ten)
+            continue
+        cac_ngay = list(dict.fromkeys(_ngay_nhom(m) for m in ds))
+        for ten_sheet, ng in zip(_nhan(so, ten, len(cac_ngay)), cac_ngay):
+            sh = so.sheet(ten_sheet)
+            _can(sh, 10, "C", "ho va ten", ten_sheet)
+            mau = sh.mau_hang(12)
+            phan = sorted((m for m in ds if _ngay_nhom(m) == ng), key=lambda m: m.so)
+            hang = []
+            for i, m in enumerate(phan, 1):
+                o = f"B{11 + i}"
+                hang.append((mau, {
+                    "A": (i, None), "B": (m.so, None), "C": (m.hv.ho_ten, _tra(1, o, rong, 2)),
+                    "D": (_sinh(m.hv.ngay_sinh), _ct_sinh(1, o, rong, 4)), "E": (m.hv.chuc_vu, _tra(1, o, rong, 5)),
+                    "F": (m.hv.vi_tri, None), "G": (m.hv.don_vi, None), "H": ("Đạt", None)}))
+            _danh_sach(sh, 12, ("don vi huan luyen",), hang)
+            sh.ghi(3, "A", f"1. Tên Công ty: {bo.cong_ty}", sh.kieu(3, "A"), '"1. Tên Công ty: "&Sheet1!B1')
+            sh.ghi(4, "A", f"2. Địa chỉ:  {bo.dia_chi}", sh.kieu(4, "A"), '"2. Địa chỉ:  "&Sheet1!B2')
+            sh.ghi(7, "A", f"4. Giảng viên huấn luyện : {_gv(phan)}", sh.kieu(7, "A"))
+            sh.ghi(8, "A", f"5. Thời gian huấn luyện : {ngay_dai(ng)}", sh.kieu(8, "A"),
+                   '"5. Thời gian huấn luyện : "&' + _tra(1, "B12", rong, 8))
+    q = so.sheet(_lay(so, "quyet dinh"))
+    _so_va_ngay(q, bo, "25")
+    q.thay(7, "A", r"thuộc (.*?) đã hoàn thành", bo.cong_ty)
+    q.ghi(3, "A", f"(Số GCT: {bo.gct})", q.kieu(3, "A"), '"(Số GCT: "&Sheet1!B4&")"')
+    _bia(so, {("trang bia ", "A4"): (bo.cong_ty, "Sheet1!B1"),
+              ("trang bia(", "A4"): (f"Số GCT: {bo.gct}", '"Số GCT: "&Sheet1!B4'),
+              ("trang bia(", "A5"): (bo.cong_ty, f"'{_lay(so, 'trang bia ')}'!A4")}, ngay.year)
+    return [(_rel(dich, p), TRANG_TINH)]
+
+
+# ---------- NĐ 62 ----------
+def _qd62(so, goc, bo, muc, dich, cfg):
+    stt, ngay = bo.so_qd["62"]
+    p = bo.file_the["62"]
+    rong = (TRANG_THE, "K")
+    ds = sorted(muc, key=lambda m: m.so)
+    sh = so.sheet("So theo doi Cap The")
+    _can(sh, 7, "D", "ho va ten", "So theo doi Cap The")
+    mau = sh.mau_hang(8)
+    hang = []
+    for i, m in enumerate(ds, 1):
+        o = f"C{7 + i}"
+        sinh8 = _tra(1, o, rong, 8)
+        hang.append((mau, {
+            "B": (i, None), "C": (m.so, None), "D": (m.hv.ho_ten, _tra(1, o, rong, 2)),
+            "E": (_sinh(m.hv.ngay_sinh), f'IF(LEN({sinh8})=4,{sinh8}&"",TEXT({sinh8},"dd/mm/yyyy"))'),
+            "F": (m.hv.chuc_vu, _tra(1, o, rong, 3)), "G": (ngay_ngan(m.ngay), _tra(1, o, rong, 10)),
+            "H": (f"{m.ky:%d/%m/%Y}", _tra(1, o, rong, 7)),
+            "I": (m.so_ghi, f'{o}&"/{m.ky.year}/HLATMN/TATĐ"'), "J": (None, None),
+            "K": (m.hv.bac_dien, _tra(1, o, rong, 5))}))
+    for c in mau:           # cột Bậc an toàn (mẫu chưa có): định dạng như cột I
+        if c.get("r").startswith("I"):
+            kieu_k = c.get("s")
+    so_dong = _danh_sach(sh, 8, ("thu truong",), hang)
+    for r in so_dong:
+        sh.ghi(r, "K", sh.gia_tri(r, "K"), kieu_k, _tra(1, f"C{r}", rong, 5))
+    sh.ghi(7, "K", "Bậc an toàn", sh.kieu(7, "J"))
+    sh.vua_trang_ngang()
+    sh.ghi(3, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(3, "A"),
+           "\"1. Đơn vị tổ chức huấn luyện : \"&'GHI CHÚ'!B2")
+    sh.ghi(5, "A", f"3. Giảng viên huấn luyện :  {_gv(ds)}", sh.kieu(5, "A"))
+    sh.thay(1, "A", r"NĂM\s+(\d{4})", str(ngay.year))
+
+    g = so.sheet("GHI CHÚ")
+    g.ghi(1, "A", bo.phu_trach, g.kieu(1, "A"))
+    g.ghi(1, "B", ngay, g.kieu(1, "B"))
+    g.ghi(2, "B", bo.cong_ty, g.kieu(2, "B"))
+    g.ghi(3, "B", bo.gct, g.kieu(3, "B"))
+
+    qd = so.sheet("Quyết Định")
+    _so_va_ngay(qd, bo, "62")
+    ngay_hoc_ = sorted({d for m in ds for d in m.ngay})
+    qd.thay(8, "A", r"an toàn điện của (\d+ học viên của .*?) đã hoàn thành",
+            f"{len(ds)} học viên của {bo.cong_ty}")
+    qd.thay(8, "A", r"tổ chức:\s*(.*?)\.\s*\n", f"Ngày {ngay_dai(ngay_hoc_)}" if len(ngay_hoc_) == 1
+            else f"Từ ngày {ngay_hoc_[0]:%d/%m/%Y} đến {ngay_hoc_[-1]:%d/%m/%Y}")
+    qd.ghi(8, "D", len(ds), qd.kieu(8, "D"), "MAX('So theo doi Cap The'!B:B)")
+    qd.ghi(3, "A", f"(Số GCT: {bo.gct or '_______ '})", qd.kieu(3, "A"),
+           "\"(Số GCT: \"&IF(ISBLANK('GHI CHÚ'!B3),\"_______ \",'GHI CHÚ'!B3)&\")\"")
+    _bia(so, {("trang bia ", "A4"): (bo.cong_ty, "'GHI CHÚ'!B2"),
+              ("trang bia(", "A3"): (f"Số GCT: {bo.gct or '____________'}",
+                                     "\"Số GCT: \"&IF('GHI CHÚ'!B3=\"\",\"____________\",'GHI CHÚ'!B3)"),
+              ("trang bia(", "A4"): (bo.cong_ty, "'GHI CHÚ'!B2")}, ngay.year)
+    return [(_rel(dich, p), TRANG_THE)]
+
+
+# ---------- SCC ----------
+class CanChonCanCu(Exception):
+    """Khóa sơ cấp cứu vắt qua ngày đổi thông tư: người dùng phải chọn."""
+
+
+def can_cu_scc(ngay_hoc, cfg, chon=None):
+    """Chọn thông tư theo ngày học cuối. chon: 'TT19' hoặc 'TT58' khi khóa vắt qua mốc."""
+    ds = cfg["can_cu_scc"]
+
+    def cua(d):
+        iso = d.isoformat()
+        for c in ds:
+            if c["tu"] <= iso and (c["den"] is None or iso <= c["den"]):
+                return c
+        raise ValueError(f"Cấu hình không có căn cứ sơ cấp cứu cho ngày {d:%d/%m/%Y}.")
+
+    dau, cuoi = cua(min(ngay_hoc)), cua(max(ngay_hoc))
+    if chon:
+        return next(c for c in ds if c["ma"] == chon)
+    if dau is not cuoi:
+        raise CanChonCanCu(f"Khóa học từ {min(ngay_hoc):%d/%m/%Y} đến {max(ngay_hoc):%d/%m/%Y} vắt qua ngày "
+                           f"đổi thông tư. Hãy chọn {dau['ma']} hoặc {cuoi['ma']}.")
+    return cuoi
+
+
+# mỗi khóa (cùng ngày học) được xét riêng; một quyết định chỉ dùng một thông tư
+def _can_cu_quyet_dinh(muc, cfg, chon):
+    theo_khoa = {can_cu_scc(m.ngay, cfg, chon)["ma"] for m in muc}
+    if len(theo_khoa) > 1:
+        raise CanChonCanCu("Trong cùng quyết định có khóa theo cả hai thông tư. Hãy chọn một thông tư "
+                           "hoặc tách thành hai quyết định.")
+    return next(c for c in cfg["can_cu_scc"] if c["ma"] in theo_khoa)
+
+
+
+def _qdscc(so, goc, bo, muc, dich, cfg):
+    stt, ngay = bo.so_qd["SCC"]
+    for ten in [n for n in so.sheets if khoa(n) == "sheet1"]:
+        so.xoa_sheet(ten)
+    p = file_theo_doi(goc, "SCC")
+    rong = (TRANG_TINH, "L")
+    ten = _lay(so, "so theo doi - scc")
+    nhom = list(dict.fromkeys((m.lop.doi_tuong_scc, _ngay_nhom(m), m.lop.loai) for m in muc))
+    for ten_sheet, (dt, ng, loai_khoa) in zip(_nhan(so, ten, len(nhom)), nhom):
+        sh = so.sheet(ten_sheet)
+        _can(sh, 7, "C", "ho va ten", ten_sheet)
+        mau = sh.mau_hang(8)
+        ds = sorted((m for m in muc if (m.lop.doi_tuong_scc, _ngay_nhom(m), m.lop.loai) == (dt, ng, loai_khoa)), key=lambda m: m.so)
+        hang = []
+        for i, m in enumerate(ds, 1):
+            o = f"B{7 + i}"
+            hang.append((mau, {
+                "A": (i, None), "B": (m.so, None), "C": (m.hv.ho_ten, _tra(1, o, rong, 2)),
+                "D": (_sinh(m.hv.ngay_sinh), _ct_sinh(1, o, rong, 3)), "E": (m.hv.chuc_vu, _tra(1, o, rong, 5)),
+                "F": (m.hv.don_vi, _tra(1, o, rong, 7))}))
+        moi = can_cu_scc(ng, cfg, cfg.get("chon_can_cu_scc"))["ma"] == "TT58"
+        if moi:         # Phụ lục VI: năm sinh tách Nam/Nữ, không có cột nơi làm việc
+            for (_, gia), m in zip(hang, ds):
+                sinh = gia.pop("D")
+                chuc_vu = gia.pop("E")
+                gia.pop("F")
+                nu = m.hv.gioi_tinh.strip().lower() == "nữ"
+                nam_ = m.hv.gioi_tinh.strip().lower() == "nam"
+                gia["D"] = sinh if nam_ else (None, None)
+                gia["E"] = sinh if nu else (None, None)
+                gia["F"] = chuc_vu
+            dau_de = so.kieu_moi(sh.kieu(7, "D"), xuong_dong=True)
+            for cot, chu in zip("DE", ("Năm sinh\n(Nam)", "Năm sinh\n(Nữ)")):
+                sh.ghi(7, cot, chu, dau_de)
+            sh.ghi(7, "F", "Vị trí công việc", sh.kieu(7, "F"))
+            so.cao_dong(ten_sheet, 7, 34)
+        _danh_sach(sh, 8, ("xac nhan",), hang)
+        sh.ghi(3, "A", f"2. Thời gian thực hiện huấn luyện : {ngay_dai(ng)}", sh.kieu(3, "A"),
+               '"2. Thời gian thực hiện huấn luyện : "&' + _tra(1, "B8", rong, 8))
+        sh.ghi(4, "A", f"3. Giảng viên huấn luyện :  {_gv(ds)}", sh.kieu(4, "A"))
+        if moi:
+            sh.ghi(1, "A", "SỔ THEO DÕI CÔNG TÁC HUẤN LUYỆN\nSƠ CỨU, CẤP CỨU TẠI NƠI LÀM VIỆC\n"
+                           f"Năm : {max(ng).year}\n", sh.kieu(1, "A"))
+            lan = "lần đầu" if ds[0].lop.loai == "Lần đầu" else "huấn luyện lại hằng năm"
+            sh.ghi(3, "A", f"2. Thời gian huấn luyện ({lan}) : {ngay_dai(ng)}", sh.kieu(3, "A"))
+        ai = "Lực lượng sơ cứu, cấp cứu" if dt == "Lực lượng sơ cứu" else "Người lao động"
+        sh.ghi(5, "A", f"4. Danh sách {ai} được huấn luyện :", sh.kieu(5, "A"))
+    qd = so.sheet("Quyết Định")
+    _so_va_ngay(qd, bo, "SCC")
+    can_cu = _can_cu_quyet_dinh(muc, cfg, cfg.get("chon_can_cu_scc"))
+    if not qd.thay(5, "A", r"()[ \t]*-\s*Căn cứ vào Giấy chứng nhận", f" {can_cu['dong']}\n"):
+        raise ValueError("Quyết định mẫu SCC không có dòng 'Căn cứ vào Giấy chứng nhận'. App chưa ghi gì.")
+    qd.hang[5].set("ht", str(float(qd.hang[5].get("ht") or 120) + 30))
+    qd.hang[5].set("customHeight", "1")
+    qd.thay(7, "A", r"học viên của (CÔNG.*?) đã hoàn thành", bo.cong_ty)
+    doi_tuong = {m.lop.doi_tuong_scc for m in muc}
+    if doi_tuong != {"Người lao động"}:
+        chu = "lực lượng sơ cứu, cấp cứu" if len(doi_tuong) == 1 else "người lao động và lực lượng sơ cứu, cấp cứu"
+        qd.thay(7, "A", r"dành cho (người lao động)", chu)
+    _bia(so, {("trang bia", "A4"): (bo.cong_ty, None)}, ngay.year)
+    return [(_rel(dich, p), TRANG_TINH)]
+
+
+DUNG = {"44": _qd44, "25": _qd25, "62": _qd62, "SCC": _qdscc}
+
+
+def dung_quyet_dinh(goc, bo, nd, muc, cfg, file_the=None, chi_gia_tri=False, du_lieu_mau=None):
+    """(đường dẫn đích, byte). muc: hồ sơ đã cấp số (KeHoach.muc). file_the: file thẻ của công ty.
+    chi_gia_tri: bản không công thức, không liên kết (để ở Downloads)."""
+    stt, ngay = bo.so_qd[nd]
+    dich = duong_dan_qd(goc, bo, nd)
+    with open(file_mau(goc, nd, ngay.month), "rb") as f:
+        so = So(f.read())
+    bo.file_the = {nd: file_the}
+    lk = DUNG[nd](so, goc, bo, muc, dich, cfg)
+    if chi_gia_tri:
+        for ten in so.sheets:
+            so.sheet(ten).bo_cong_thuc()
+        lk, so.bo_calc = [], True
+    so.dat_lien_ket(lk)
+    so.don_chuoi()
+    return dich, so.luu()

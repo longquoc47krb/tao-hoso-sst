@@ -1,0 +1,86 @@
+{
+  "kiem_tra_hieu_luc_ngay": "chưa kiểm tra với văn bản gốc; nhắc trước 01/03/2027",
+  "nhom_44": {
+    "1": {
+      "gio": 16,
+      "han_nam": 2,
+      "cap": "Giấy chứng nhận"
+    },
+    "2": {
+      "gio": 48,
+      "han_nam": 2,
+      "cap": "Giấy chứng nhận"
+    },
+    "3": {
+      "gio": 24,
+      "han_nam": 2,
+      "cap": "Thẻ an toàn"
+    },
+    "4": {
+      "gio": 16,
+      "han_nam": 1,
+      "cap": "Ghi sổ theo dõi"
+    },
+    "5": {
+      "gio": 16,
+      "han_nam": 2,
+      "cap": "Giấy chứng nhận"
+    },
+    "6": {
+      "gio": 4,
+      "han_nam": 2,
+      "cap": "Giấy chứng nhận"
+    }
+  },
+  "gio_25": {
+    "Lần đầu": 8,
+    "Định kỳ": 4,
+    "Huấn luyện lại": 8
+  },
+  "gio_62": {
+    "Lần đầu": 24,
+    "Định kỳ": 8,
+    "Huấn luyện lại": 8
+  },
+  "gio_scc": {
+    "Người lao động": {
+      "Lần đầu": 4,
+      "Định kỳ": 2,
+      "Huấn luyện lại": 2
+    },
+    "Lực lượng sơ cứu": {
+      "Lần đầu": 16,
+      "Định kỳ": 8,
+      "Huấn luyện lại": 8
+    }
+  },
+  "giang_vien": [],
+  "diem_dat_dien": 80,
+  "han_scc_nam": 1,
+  "gio_toi_da_ngay": 8,
+  "ngay_le_co_dinh": [
+    "01/01",
+    "30/04",
+    "01/05",
+    "02/09"
+  ],
+  "ngay_le_them": {
+    "2026": [],
+    "2027": []
+  },
+  "nam_da_co_lich_tet_gio_to": [],
+  "can_cu_scc": [
+    {
+      "ma": "TT19",
+      "tu": "2016-08-15",
+      "den": "2027-01-14",
+      "dong": "- Căn cứ Thông tư 19/2016/TT-BYT ngày 30/06/2016 của Bộ trưởng Bộ Y tế hướng dẫn quản lý vệ sinh lao động và sức khỏe người lao động;"
+    },
+    {
+      "ma": "TT58",
+      "tu": "2027-01-15",
+      "den": null,
+      "dong": "- Căn cứ Thông tư 58/2026/TT-BYT ngày 30/11/2026 của Bộ trưởng Bộ Y tế hướng dẫn quản lý vệ sinh lao động và sức khỏe người lao động;"
+    }
+  ]
+}
