@@ -60,7 +60,7 @@ def noi_bo(noi_dung, gv, du_lieu=False):
     wb = openpyxl.Workbook()
     ct = wb.active
     ct.title = "CÔNG TY"
-    tieu_de(ct, "1. CÔNG TY", "Ô nền vàng để nhập. Không nhập đủ số CCCD/hộ chiếu vào bất kỳ sheet nào.")
+    tieu_de(ct, "1. CÔNG TY", "Ô nền vàng để nhập. CCCD/hộ chiếu ghi đủ số, định dạng chữ.")
     hang = {4: "Tên công ty (đúng pháp nhân) *", 5: "Số GCT", 6: "Số thứ tự quyết định NĐ44",
             7: "Ngày quyết định NĐ44", 9: "Người phụ trách", 10: "Số giờ phần chung nhóm 3 (8-16, trống là 8)",
             12: "Địa chỉ công ty", 14: "Số thứ tự quyết định NĐ25", 15: "Ngày quyết định NĐ25",
@@ -96,7 +96,7 @@ def noi_bo(noi_dung, gv, du_lieu=False):
     hv = wb.create_sheet("HỌC VIÊN")
     tieu_de(hv, "3. HỌC VIÊN", "Mỗi người một dòng, kể cả khi học nhiều lớp. Chỉ nhập người đạt.")
     bang(hv, [("STT", 6, "", D), ("Họ và tên *", 26, "Nguyễn Văn A", D), ("Giới tính", 9, "Nam/Nữ", D),
-              ("Ngày sinh *", 12, "08/03/1996", NGAY), ("4 số cuối CCCD / hộ chiếu", 14, "1234", "@"),
+              ("Ngày sinh *", 12, "08/03/1996", NGAY), ("Số CCCD / hộ chiếu", 16, "001234567890", "@"),
               ("Quốc tịch", 12, "Trống = VN", D), ("Chức vụ *", 22, "", D), ("Đơn vị", 26, "Trống = công ty", D),
               ("MSNV", 12, "", "@")] + [(f"Lớp {i}", 9, "", D) for i in range(1, 7)] +
              [("(trống)", 6, "", D), ("(trống)", 6, "", D), ("Bậc an toàn điện", 12, "1/5 đến 5/5", "@"),
@@ -163,7 +163,7 @@ def _du_lieu_noi_bo(ct, lh, hv, bh):
 
 
 COT_KHACH = [("STT", 6), ("Họ và tên *", 28), ("Giới tính *", 10), ("Ngày sinh *", 13), ("Chức vụ *", 24),
-             ("MSNV", 12), ("4 số cuối CCCD / hộ chiếu", 16), ("Đơn vị / nơi làm việc", 28), ("Quốc tịch", 12),
+             ("MSNV", 12), ("Số CCCD / hộ chiếu", 18), ("Đơn vị / nơi làm việc", 28), ("Quốc tịch", 12),
              ("Nội dung huấn luyện", 38), ("Kết quả", 12), ("Định kỳ", 9), ("Lần đầu", 9)]
 
 
@@ -172,7 +172,7 @@ def khach(noi_dung):
     tt = wb.active
     tt.title = "THÔNG TIN"
     tieu_de(tt, "DANH SÁCH HỌC VIÊN HUẤN LUYỆN AN TOÀN, VỆ SINH LAO ĐỘNG",
-            "Công ty TNHH Huấn luyện An toàn Miền Nam (SST). Chỉ ghi 4 số cuối CCCD/hộ chiếu, không ghi đủ số.")
+            "Công ty TNHH Huấn luyện An toàn Miền Nam (SST). CCCD/hộ chiếu ghi đủ số.")
     for r, nhan in enumerate(["Tên công ty (đúng pháp nhân) *", "Địa chỉ", "Người liên hệ", "Điện thoại"], 4):
         tt.cell(r, 1, nhan).font = Font(bold=True)
         tt.cell(r, 2).fill, tt.cell(r, 2).border = PatternFill("solid", fgColor="FFF6CC"), VIEN

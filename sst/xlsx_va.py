@@ -137,7 +137,7 @@ class So:
         self._them_loai(phan_moi, "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
 
     def dat_lien_ket(self, ds):
-        """Thay toàn bộ liên kết ngoài. ds: [(đường dẫn tương đối, tên sheet)]; công thức dùng [1], [2]...
+        """Thay toàn bộ liên kết ngoài. ds: [(đường dẫn tương đối, tên sheet hoặc danh sách tên sheet)]; công thức dùng [1], [2]...
         Không lưu kèm dữ liệu của file nguồn (không có cột CCCD)."""
         wb, rels, ct = self._cay_goi()
         for e in wb.findall(q("externalReferences")):
@@ -158,12 +158,16 @@ class So:
             goc = etree.Element(q("externalLink"), nsmap={None: NS, "r": R})
             sach = etree.SubElement(goc, q("externalBook"))
             sach.set(f"{{{R}}}id", "rId1")
-            etree.SubElement(etree.SubElement(sach, q("sheetNames")), q("sheetName"), val=trang)
+            ten_sheet = etree.SubElement(sach, q("sheetNames"))
+            for t in [trang] if isinstance(trang, str) else trang:
+                etree.SubElement(ten_sheet, q("sheetName"), val=t)
             self.sua[phan] = goc
             lk = etree.Element(f"{{{self.PR}}}Relationships", nsmap={None: self.PR})
             etree.SubElement(lk, f"{{{self.PR}}}Relationship", Id="rId1", TargetMode="External",
                              Target=quote(dich, safe="/.()-_,!'"), Type=R + "/externalLinkPath")
             self.sua[f"xl/externalLinks/_rels/appLink{i}.xml.rels"] = lk
+            # file gốc có thể đã chứa appLink do app ghi trước đó: phần mới không được coi là phần cần bỏ
+            self.bo.difference_update((phan, f"xl/externalLinks/_rels/appLink{i}.xml.rels"))
             self._them_loai(phan, "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml")
             etree.SubElement(rels, f"{{{self.PR}}}Relationship", Id=f"rIdLk{i}", Target="/" + phan,
                              Type=R + "/externalLink")

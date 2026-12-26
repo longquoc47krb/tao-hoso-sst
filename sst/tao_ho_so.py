@@ -3,7 +3,7 @@ import os
 import re
 from .an_toan import ghi_nhieu_file, dang_mo
 from .file_in import file_in_chung_nhan, file_in_the
-from .ghi_du_lieu import file_theo_doi, chuan_bi, thuc_hien, file_the
+from .ghi_du_lieu import file_theo_doi, chuan_bi, thuc_hien, file_the, la_so_chung
 from .quyet_dinh import dung_quyet_dinh, duong_dan_qd, canh_bao_trung_so, file_mau
 from .xlsx_va import So
 
@@ -88,9 +88,15 @@ def _chung_nhan(goc, bo, nd, muc, cfg, canh_bao):
             nhom.setdefault(m.lop.nhom if m.loai == "cn44" else 0, []).append(m)
     for n, ds in sorted(nhom.items()):
         ten = {"44": f"N{n}", "25": "NĐ25", "SCC": "SCC"}[nd]
-        kq = file_in_chung_nhan(file_theo_doi(goc, nd, n), ds, bo, cfg)
+        so_theo_doi = file_theo_doi(goc, nd, n)
+        if la_so_chung(so_theo_doi):
+            canh_bao.append(f"Chứng nhận {ten}: in từ sheet 'In' của sổ (ô E32 chọn N{n}, ô E33 gõ số "
+                            f"{', '.join(str(m.so) for m in ds)}).")
+            continue
+        kq = file_in_chung_nhan(so_theo_doi, ds, bo, cfg)
         if not kq:
             canh_bao.append(f"Chưa tạo được file in chứng nhận {ten}: file theo dõi không có sheet in phù hợp.")
             continue
-        canh_bao.append(f"Chứng nhận {ten}: còn {kq[1]} người chưa có số CCCD (ô tô vàng trong file in).")
+        if kq[1]:
+            canh_bao.append(f"Chứng nhận {ten}: còn {kq[1]} người chưa có số CCCD (ô tô vàng trong file in).")
         yield f"CHUNG NHAN {ten} - {cty}.xlsx", kq[0]

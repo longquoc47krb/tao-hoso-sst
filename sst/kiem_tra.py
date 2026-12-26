@@ -59,10 +59,10 @@ def kiem_tra_du_lieu(bo):
                 bo.bao("loi", f"{h.ho_ten}: thiếu giới tính (cần cho nhóm {l.nhom}).", *o)
             if l.nghi_dinh == "62" and not re.fullmatch(r"[1-5]/5", h.bac_dien):
                 bo.bao("loi", f"{h.ho_ten}: thiếu bậc an toàn điện.", *o, "Ghi 1/5 đến 5/5")
-        # cùng họ tên + ngày sinh là một người, trừ khi 4 số cuối khác nhau
+        # cùng họ tên + ngày sinh là một người, trừ khi số CCCD khác nhau
         for k in da_gap:
             if khoa(k.ho_ten) == khoa(h.ho_ten) and k.ngay_sinh == h.ngay_sinh \
-                    and not (k.cccd4 and h.cccd4 and k.cccd4 != h.cccd4):
+                    and not (k.cccd and h.cccd and k.cccd != h.cccd):
                 bo.bao("loi", f"{h.ho_ten} bị trùng với dòng {k.dong}.", *o, "Gộp về một dòng")
         da_gap.append(h)
     return bo

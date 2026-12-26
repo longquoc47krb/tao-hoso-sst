@@ -118,10 +118,33 @@ def thu_muc_nghi_dinh(goc, nd):
     return co[0]
 
 
+NHOM_SO_CHUNG = (1, 2, 5, 6)
+
+
+def la_so_chung(p):
+    """Sổ một file cho nhóm 1, 2, 5, 6 (từ 2027), mỗi nhóm một sheet."""
+    return bool(re.fullmatch(r"theo doi cap chung nhan \d{4} - nhom 1 2 5 6\.xlsx", khoa(os.path.basename(p))))
+
+
+def trang_theo_doi(p, nhom=0):
+    return f"Theo doi N{nhom}" if la_so_chung(p) else TRANG_TINH
+
+
+def vi_tri(loai, p):
+    """(dòng dữ liệu đầu, cột năm ký). Sổ chung nhập từ dòng 6."""
+    dau, cot_nam = VI_TRI[loai]
+    return (6 if loai == "cn44" and la_so_chung(p) else dau), cot_nam
+
+
 def file_theo_doi(goc, nd, nhom=0):
     mau = {"44": rf"theo doi cap chung nhan nhom {nhom}[ .].*xlsx", "25": r"theo doi cap chung nhan nd25.*xlsx",
            "SCC": r"theo doi cap chung nhan scc.*xlsx"}[nd]
-    co = _tim(thu_muc_nghi_dinh(goc, nd), mau)
+    d = thu_muc_nghi_dinh(goc, nd)
+    if nd == "44" and nhom in NHOM_SO_CHUNG:
+        chung = [p for p in _tim(d, r".*\.xlsx") if la_so_chung(p)]
+        if len(chung) == 1:
+            return chung[0]
+    co = _tim(d, mau)
     if len(co) != 1:
         raise FileNotFoundError(f"Cần đúng một file theo dõi {nd} {nhom or ''} trong thư mục, thấy {len(co)}.")
     return co[0]
@@ -194,21 +217,26 @@ def _so(v):
     return int(m[1]) if m else None
 
 
-def _gia_tri(m, bo, cfg, nguoi_pt):
-    """{cột: giá trị} theo đúng bảng cột của từng loại. Cột CCCD luôn để trống."""
+def _gia_tri(m, bo, cfg, nguoi_pt, chung=False):
+    """{cột: giá trị} theo đúng bảng cột của từng loại. Không có CCCD thì không đụng ô CCCD."""
     h, l = m.hv, m.lop
     dai, ngan = ngay_dai(m.ngay), ngay_ngan(m.ngay)
     sinh = h.ngay_sinh
+    cc = {"F": h.cccd} if h.cccd else {}
     if m.loai == "cn44":
         han = cfg["nhom_44"][str(l.nhom)]["han_nam"]
-        return {"A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
+        if chung:                                          # sổ 2027 có thêm MSNV, người phụ trách, ngày làm
+            cc.update({"P": nguoi_pt, "Q": date.today()})
+            if h.msnv:
+                cc["N"] = str(h.msnv)
+        return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
                 "H": dai, "I": thoi_han(m.ky, han), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
     if m.loai == "cn25":
-        return {"A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
+        return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
                 "H": dai, "I": ky_chu(m.ky), "J": nguoi_pt, "K": date.today(), "L": h.quoc_tich,
                 "M": f"Nhóm {l.nhom}"}
     if m.loai == "scc":
-        return {"A": m.so, "B": h.ho_ten, "C": sinh, "E": h.chuc_vu, "F": h.msnv, "G": h.don_vi,
+        return {**({"D": h.cccd} if h.cccd else {}), "A": m.so, "B": h.ho_ten, "C": sinh, "E": h.chuc_vu, "F": h.msnv, "G": h.don_vi,
                 "H": dai, "I": thoi_han(m.ky, cfg.get("han_scc_nam", 1)), "J": ky_chu(m.ky), "K": h.quoc_tich,
                 "L": dai, "M": m.ky, "O": ", ".join(l.giang_vien)}
     if m.loai == "the44":
@@ -313,6 +341,7 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
     for m in kh.muc:
         khoa_file = (m.loai, m.lop.nhom if m.loai == "cn44" else 0)
         nhom_file.setdefault(khoa_file, []).append(m)
+    mo = {}                                                # đường dẫn -> (So, byte cũ hoặc None nếu file mới)
     for (loai, nhom), ds in sorted(nhom_file.items()):
         mau = None
         if loai in ("the44", "the62"):
@@ -320,20 +349,26 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
             trang = TRANG_THE
         else:
             p, trang = file_theo_doi(goc, nghi_dinh, nhom), TRANG_TINH
-        with open(mau or p, "rb") as f:
-            cu = f.read()
-        so = So(cu)
+        if loai not in ("the44", "the62"):
+            trang = trang_theo_doi(p, nhom)
+        if p in mo:
+            so = mo[p][0]
+        else:
+            with open(mau or p, "rb") as f:
+                cu = f.read()
+            so = So(cu)
         sh = so.sheet(trang)
+        chung = la_so_chung(p)
         ten_file = os.path.basename(mau or p)
         _kiem_tieu_de(sh, loai, ten_file)
-        dau, cot_nam = VI_TRI[loai]
+        dau, cot_nam = vi_tri(loai, p)
         if loai in ("the44", "the62") and mau:
             sh.xoa_tu(dau if loai == "the44" else 16,          # bỏ dòng ví dụ của file mẫu
                       None if loai == "the62" else set("ABCDEFGHIJKLMNO"))
         cuoi = sh.dong_cuoi("B", dau)
         co_san = [(r, _so(sh.gia_tri(r, "A")), _nam(sh.gia_tri(r, cot_nam))) for r in range(dau, cuoi + 1)
                   if str(sh.gia_tri(r, "B") or "").strip() and _so(sh.gia_tri(r, "A")) is not None]
-        gia_tri = [_gia_tri(m, bo, cfg, nguoi_pt) for m in ds]
+        gia_tri = [_gia_tri(m, bo, cfg, nguoi_pt, chung) for m in ds]
         dong_cua = {}                                          # thứ tự trong ds -> dòng cũ
         for i, m in enumerate(ds):                             # tạo lại thì dùng số cũ
             for r, s, _ in co_san:
@@ -379,7 +414,7 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
         if not moi and not sua:
             continue
         mau_dong = cuoi if cuoi >= dau else dau
-        kieu = {c: sh.kieu(mau_dong, c) for c in "ABCDEFGHIJKLMNO"}
+        kieu = {c: sh.kieu(mau_dong, c) for c in "ABCDEFGHIJKLMNOPQ"}
         dong_ghi = []
         for i, r in sua + [(i, cuoi + 1 + k) for k, i in enumerate(moi)]:
             m, v = ds[i], gia_tri[i]
@@ -387,28 +422,32 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
             cu_co = i in dong_cua
             if not cu_co and str(sh.gia_tri(r, "B") or "").strip():
                 raise RuntimeError(f"{ten_file}: dòng {r} đã có dữ liệu, không ghi đè.")
-            k_ = {c: sh.kieu(r, c) for c in "ABCDEFGHIJKLMNO"} if cu_co else kieu
+            # sổ chung đã kẻ sẵn định dạng từng dòng
+            k_ = {c: sh.kieu(r, c) or kieu.get(c) for c in "ABCDEFGHIJKLMNOPQ"} if cu_co or chung else kieu
             for c, gt in v.items():
-                sh.ghi(r, c, gt, k_.get(c))
+                s_ = k_.get(c)
+                if chung and c == "Q":
+                    s_ = so.kieu_moi(s_, "dd/mm/yyyy")
+                sh.ghi(r, c, gt, s_)
             if loai == "the44":
                 sh.ghi(r, "N", m.hv.ho_ten.title(), k_.get("N"), f"PROPER(B{r})")
                 sinh = m.hv.ngay_sinh
                 sh.ghi(r, "O", sinh if isinstance(sinh, int) else f"{sinh:%d/%m/%Y}", k_.get("O"),
                        f'IF(LEN(C{r})=4,C{r},TEXT(C{r},"dd/mm/yyyy"))')
             dong_ghi.append((r, v))
-        kh.viec.append((p, so.luu(), None if mau else cu))
+        mo.setdefault(p, (so, None if mau else cu))
         kh.ghi_chu.append((p, trang, dong_ghi))
+    kh.viec = [(p, so.luu(), cu) for p, (so, cu) in mo.items()]
     return kh
 
 
 def thuc_hien(kh):
     """Ghi các file đã chuẩn bị, đọc lại so khớp, lỗi thì khôi phục."""
-    can = {p: (trang, dong) for p, trang, dong in kh.ghi_chu}
-
     def kiem(p, du_lieu):
-        trang, dong = can[p]
-        sh = So(du_lieu).sheet(trang)
-        for r, v in dong:
-            if sh.gia_tri(r, "A") != v["A"] or chuan(sh.gia_tri(r, "B")) != chuan(v["B"]):
-                raise RuntimeError(f"Đọc lại {os.path.basename(p)} dòng {r} không khớp, đã khôi phục.")
+        so = So(du_lieu)
+        for trang, dong in [(t, d) for q, t, d in kh.ghi_chu if q == p]:
+            sh = so.sheet(trang)
+            for r, v in dong:
+                if sh.gia_tri(r, "A") != v["A"] or chuan(sh.gia_tri(r, "B")) != chuan(v["B"]):
+                    raise RuntimeError(f"Đọc lại {os.path.basename(p)} {trang} dòng {r} không khớp, đã khôi phục.")
     return ghi_nhieu_file(kh.viec, kiem)

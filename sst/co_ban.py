@@ -26,22 +26,20 @@ def khoa(s):
     return "".join(c for c in s if unicodedata.category(c) != "Mn")
 
 
-def bon_so_cuoi(v):
-    """Trả (4 ký tự cuối, True nếu người nhập đưa nhiều hơn 4 ký tự).
-
-    BẮT BUỘC: số đầy đủ không được giữ lại ở bất kỳ đâu.
-    """
+def doc_cccd(v):
+    """Số CCCD/CMND/hộ chiếu đầy đủ, dạng chữ (đã bỏ khoảng trắng, dấu chấm, gạch).
+    Ô để dạng số bị Excel cắt số 0 đầu thì bù lại: CCCD 12 số, CMND 9 số."""
     if v is None:
-        return "", False
+        return ""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
-    la_so = isinstance(v, int)
     s = re.sub(r"[\s.\-]", "", str(v))
-    if not s:
-        return "", False
-    if la_so and len(s) < 4:
-        s = s.zfill(4)
-    return s[-4:], len(s) > 4
+    if isinstance(v, int):
+        if len(s) in (10, 11):
+            s = s.zfill(12)
+        elif len(s) == 8:
+            s = s.zfill(9)
+    return s
 
 
 def doc_ngay(v):
@@ -152,7 +150,7 @@ class HocVien:
     ho_ten: str
     ngay_sinh: object = None       # date, hoặc int nếu chỉ có năm sinh
     gioi_tinh: str = ""
-    cccd4: str = ""
+    cccd: str = ""
     quoc_tich: str = "Việt Nam"
     chuc_vu: str = ""
     don_vi: str = ""

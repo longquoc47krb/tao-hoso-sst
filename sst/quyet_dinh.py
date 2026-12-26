@@ -3,7 +3,7 @@ import os
 import re
 from .co_ban import chuan, khoa
 from .cap_so import so_quyet_dinh
-from .ghi_du_lieu import (thu_muc_nghi_dinh, file_theo_doi, TRANG_TINH, TRANG_THE, ngay_dai, ngay_ngan)
+from .ghi_du_lieu import (thu_muc_nghi_dinh, file_theo_doi, trang_theo_doi, TRANG_TINH, TRANG_THE, ngay_dai, ngay_ngan)
 from .xlsx_va import So
 
 THANG = {"44": "HO SO HL THEO DOI THANG {t}", "25": "SO THEO DOI THANG {t}",
@@ -146,8 +146,10 @@ def _qd44(so, goc, bo, muc, dich, cfg):
 
     def lien_ket(p, trang):
         if p not in so_lk:
-            lk.append((_rel(dich, p), trang))
+            lk.append((_rel(dich, p), []))
             so_lk[p] = len(lk)
+        if trang not in lk[so_lk[p] - 1][1]:
+            lk[so_lk[p] - 1][1].append(trang)
         return so_lk[p]
 
     for ten in [n for n in so.sheets if khoa(n).startswith("so theo doi cap the (")]:
@@ -174,8 +176,8 @@ def _qd44(so, goc, bo, muc, dich, cfg):
             if not ds:
                 continue
             p = file_theo_doi(goc, "44", nhom)
-            k = lien_ket(p, TRANG_TINH)
-            rong = (TRANG_TINH, "M")
+            trang = trang_theo_doi(p, nhom)
+            k = (lien_ket(p, trang), trang)
             hang.append((mau_nhom, {"B": (NHOM_TEN[nhom], None)}))
             for i, m in enumerate(ds, 1):
                 hang.append((mau_dong, {"B": (i, None), "C": (m.so, None),
@@ -263,12 +265,12 @@ def _cong_thuc_hang(hang, cot_tra, cuoi, cot_sinh, so_sinh, cot_so):
             for c, (v, k) in gia.items():
                 if k is None:
                     ct = None
-                elif isinstance(k, tuple):
+                elif k[0] == "so":
                     ct = f'{o}&"/N{k[1]}/{v.rsplit("/", 1)[1]}"'
                 elif c == cot_sinh:
-                    ct = _ct_sinh(k, o, (TRANG_TINH, cuoi), so_sinh)
+                    ct = _ct_sinh(k[0], o, (k[1], cuoi), so_sinh)
                 else:
-                    ct = _tra(k, o, (TRANG_TINH, cuoi), cot_tra[c])
+                    ct = _tra(k[0], o, (k[1], cuoi), cot_tra[c])
                 moi[c] = (v, ct)
             kq.append((mau, moi))
         return kq

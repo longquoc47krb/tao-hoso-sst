@@ -167,8 +167,8 @@ class LuongGiaoDien(unittest.TestCase):
         P.tao_file_noi_bo(nguon, dich)
         p = P.Phien(self.goc, dich, CFG, self.ls)
         h = p.bo.hoc_vien[0]
-        self.assertEqual((h.ho_ten, h.ngay_sinh, h.msnv, h.cccd4, h.lop), (TEN, 1990, "007", "7890", ["N1-01"]))
-        self.assertNotIn("001234567890", str([[c.value for c in r] for r in openpyxl.load_workbook(dich)["HỌC VIÊN"]]))
+        self.assertEqual((h.ho_ten, h.ngay_sinh, h.msnv, h.cccd, h.lop), (TEN, 1990, "007", "001234567890", ["N1-01"]))
+        self.assertIn("001234567890", str([[c.value for c in r] for r in openpyxl.load_workbook(dich)["HỌC VIÊN"]]))
 
 
 if __name__ == "__main__":

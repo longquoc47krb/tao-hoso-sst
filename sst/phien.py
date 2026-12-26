@@ -10,7 +10,7 @@ import openpyxl
 from .an_toan import ghi_nhieu_file
 from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa
 from .doc_file import doc_file
-from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, TRANG_TINH, VI_TRI
+from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, trang_theo_doi, vi_tri
 from .lich_su import lich_giang_vien, luu_lich
 from .quyet_dinh import duong_dan_qd
 from .tao_ho_so import tao_ho_so
@@ -269,10 +269,10 @@ class Phien:
             try:
                 p = file_theo_doi(self.goc, nd, nhom)
                 so = So(open(p, "rb").read())
-                sh = so.sheet(TRANG_TINH)
-                dau = VI_TRI[{"44": "cn44", "25": "cn25", "SCC": "scc"}[nd]][0]
+                sh = so.sheet(trang_theo_doi(p, nhom))
+                dau = vi_tri({"44": "cn44", "25": "cn25", "SCC": "scc"}[nd], p)[0]
                 r = sh.dong_cuoi("B", dau)
-                kq.append((os.path.basename(p), _so(sh.gia_tri(r, "A")) if r >= dau else 0))
+                kq.append((f"{os.path.basename(p)} {trang_theo_doi(p, nhom)}" if nd == "44" else os.path.basename(p), _so(sh.gia_tri(r, "A")) if r >= dau else 0))
             except Exception as e:
                 kq.append((f"{nd} {nhom or ''}".strip(), f"không đọc được: {e}"))
         return kq
@@ -355,7 +355,7 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty=""):
     for r, h in enumerate(bo.hoc_vien, 6):
         if len(h.lop) > 6:
             raise ValueError(f"{h.ho_ten} học quá 6 lớp.")
-        for c, v in ((2, h.ho_ten), (3, h.gioi_tinh), (4, h.ngay_sinh), (5, h.cccd4), (6, h.quoc_tich),
+        for c, v in ((2, h.ho_ten), (3, h.gioi_tinh), (4, h.ngay_sinh), (5, h.cccd or None), (6, h.quoc_tich),
                      (7, h.chuc_vu), (8, h.don_vi), (9, h.msnv), (18, h.bac_dien or None), (19, h.vi_tri or None)):
             hv.cell(r, c, v)
         if isinstance(h.ngay_sinh, int):

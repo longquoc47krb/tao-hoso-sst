@@ -1,4 +1,4 @@
-import os, shutil, sys, tempfile, unittest, zipfile, io
+import os, re, shutil, sys, tempfile, unittest, zipfile, io
 from datetime import date, datetime, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import openpyxl
@@ -108,6 +108,52 @@ class Ghi(unittest.TestCase):
         lan2 = self.chay(du_lieu(), "44")
         self.assertEqual(lan2.viec, [])
         self.assertEqual([m.so for m in lan2.muc], [m.so for m in lan1.muc])
+
+    def so_chung_gia(self):
+        """Sổ chung 2027 (MOCK DATA): mỗi nhóm một sheet, tiêu đề dòng 4, nhập từ dòng 6."""
+        wb = openpyxl.Workbook()
+        wb.remove(wb.active)
+        tieu = ["Số CC", "Họ và Tên", "Nam/Nữ", "Năm Sinh", "Chức Vụ", "CMND", "Đơn vị Công Tác", "NGÀY HL",
+                "Thời hạn", "Ngày Kí", "QUỐC TỊCH", "NGÀY HL (in)", "NGÀY KÝ", "MSNV", None,
+                "NGƯỜI PHỤ TRÁCH", "NGÀY LÀM"]
+        for n in (1, 2, 5, 6):
+            ws = wb.create_sheet(f"Theo doi N{n}")
+            for c, v in enumerate(tieu, 1):
+                ws.cell(4, c, v)
+        p = os.path.join(self.goc, "Theo doi cap chung nhan 2027 - Nhom 1 2 5 6.xlsx")
+        wb.save(p)
+        return p
+
+    def test_so_chung_2027(self):
+        p = self.so_chung_gia()
+        bo = du_lieu(ky=date(2027, 1, 5))
+        bo.lop.append(LopHoc("N2", "44", 2, ngay=[date(2026, 12, 16)], giang_vien=["GV A"]))
+        bo.hoc_vien[0].lop.append("N2")
+        bo.hoc_vien[0].cccd = "001234567890"
+        kh = g.chuan_bi(self.goc, bo, "44", CFG)
+        self.assertEqual(sum(v[0] == p for v in kh.viec), 1)         # một file, ghi một lần
+        g.thuc_hien(kh)
+        wb = openpyxl.load_workbook(p)
+        n1, n2 = wb["Theo doi N1"], wb["Theo doi N2"]
+        self.assertEqual([n1["A6"].value, n1["A7"].value, n2["A6"].value], [1, 2, 1])
+        self.assertEqual([n1["B6"].value, n2["B6"].value], ["Người Thử Một"] * 2)
+        self.assertEqual([n1["F6"].value, n2["F6"].value, n1["F7"].value], ["001234567890"] * 2 + [None])
+        self.assertEqual(n1["N6"].value, "007")
+        self.assertNotIn(p, [v[0] for v in g.chuan_bi(self.goc, bo, "44", CFG).viec])   # chạy lại: không thêm
+
+    def test_thay_lien_ket_hai_lan(self):
+        wb = openpyxl.Workbook()
+        b = io.BytesIO()
+        wb.save(b)
+        du_lieu_ = b.getvalue()
+        for trang in ("Một", ["Hai", "Ba"]):                 # lần hai thay trên file đã có liên kết của app
+            so = So(du_lieu_)
+            so.dat_lien_ket([("../so.xlsx", trang)])
+            du_lieu_ = so.luu()
+        with zipfile.ZipFile(io.BytesIO(du_lieu_)) as z:
+            self.assertEqual(re.findall(rb'sheetName val="([^"]*)"', z.read("xl/externalLinks/appLink1.xml")),
+                             [b"Hai", b"Ba"])
+        openpyxl.load_workbook(io.BytesIO(du_lieu_))         # mở được: không thiếu phần nào
 
     def test_ba_nghi_dinh_con_lai(self):
         self.assertEqual([m.so_ghi for m in self.chay(du_lieu(), "25").muc], ["101/N1-NĐ25/2026"])

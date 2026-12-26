@@ -2,7 +2,7 @@ import os, sys, tempfile, unittest
 from datetime import date, datetime, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import openpyxl
-from sst.co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, bon_so_cuoi, doc_cac_ngay, tai_cau_hinh)
+from sst.co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, doc_cccd, doc_cac_ngay, tai_cau_hinh)
 from sst.tinh_gio import gio_can, thieu_gio, kiem_tra_buoi, co_the_tao_ho_so
 from sst.kiem_tra import kiem_tra_du_lieu
 from sst.xep_lich import xep_lich
@@ -45,10 +45,13 @@ class Ngay(unittest.TestCase):
         self.assertIsNone(doc_cac_ngay("32/12/2026"))
         self.assertIsNone(doc_cac_ngay("tuần sau"))
 
-    def test_cccd_chi_giu_4(self):
-        self.assertEqual(bon_so_cuoi("079 090 001234"), ("1234", True))
-        self.assertEqual(bon_so_cuoi(7), ("0007", False))
-        self.assertEqual(bon_so_cuoi("0012"), ("0012", False))
+    def test_cccd_giu_day_du(self):
+        self.assertEqual(doc_cccd("079 090 001234"), "079090001234")
+        self.assertEqual(doc_cccd("0012.345.678"), "0012345678")
+        self.assertEqual(doc_cccd(79090001234), "079090001234")    # ô dạng số mất số 0 đầu
+        self.assertEqual(doc_cccd(1234567890.0), "001234567890")
+        self.assertEqual(doc_cccd("B1234567"), "B1234567")
+        self.assertEqual(doc_cccd(None), "")
 
 
 class Gio(unittest.TestCase):
@@ -211,8 +214,7 @@ class DocFile(unittest.TestCase):
             bh.cell(6, c, v)
         p = os.path.join(tempfile.mkdtemp(), "nhập thử.xlsx"); wb.save(p)
         b = kiem_tra_du_lieu(doc_file(p, luc=NAY))
-        self.assertEqual(b.hoc_vien[0].cccd4, "1234")
-        self.assertNotIn("079090001234", repr(b))
+        self.assertEqual(b.hoc_vien[0].cccd, "079090001234")
         duoc, ds = co_the_tao_ho_so(b, CFG, NAY)
         self.assertTrue(duoc, loi(ds))
 
@@ -233,9 +235,8 @@ class DocFile(unittest.TestCase):
         b = kiem_tra_du_lieu(doc_file(os.path.join(d, "Du_lieu_gia_MAU_DS_ND44.xlsx"), luc=NAY))
         self.assertEqual(b.cong_ty, "CÔNG TY TNHH VÍ DỤ ABC")
         self.assertEqual((len(b.lop), len(b.hoc_vien)), (4, 3))
-        self.assertEqual(b.hoc_vien[0].cccd4, "1234")
+        self.assertEqual(b.hoc_vien[0].cccd[-4:], "1234")
         self.assertEqual(b.hoc_vien[1].ngay_sinh, 1989)
-        self.assertNotIn("000000001234", repr(b))
         self.assertTrue(any("Không đạt" in str(x) for x in b.loi))
         self.assertTrue(all("giảng viên" in s for s in loi(b.loi)), loi(b.loi))
         trong = doc_file(os.path.join(d, "MAU_DS_NĐ44.xls"))

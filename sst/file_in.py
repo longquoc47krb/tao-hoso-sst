@@ -267,10 +267,10 @@ def file_in_chung_nhan(duong_dan, muc, bo, cfg):
         ds.goc.remove(e)
     for r, m in enumerate(muc, dau):
         v = _gia_tri(m, bo, cfg, bo.phu_trach)
-        v[cot_cccd] = None
+        v.pop(cot_cccd, None)
         for c, gt in v.items():
             ds.ghi(r, c, gt, ngay if c == cot_sinh and isinstance(gt, date) else kieu.get(c))
-        ds.ghi(r, cot_cccd, None, vang)
+        ds.ghi(r, cot_cccd, m.hv.cccd or None, vang)        # ô tô vàng: điền tay nếu còn trống
 
     for m, nguon in zip(muc, mau):
         so.nhan_sheet(nguon, f"CN {m.so}")
@@ -283,10 +283,11 @@ def file_in_chung_nhan(duong_dan, muc, bo, cfg):
         so.xoa_sheet(n)
     so.sap_sheet([f"CN {m.so}" for m in muc] + [TRANG_TINH])
     ds = so.sheet(TRANG_TINH)                  # ô đếm số người còn thiếu CCCD
+    thieu = sum(not m.hv.cccd for m in muc)
     if dau >= 3:
         cuoi = dau + len(muc) - 1
         ds.ghi(dau - 2, "B", "Số người còn thiếu CCCD:")
-        ds.ghi(dau - 2, cot_cccd, len(muc), vang, f'SUMPRODUCT(--(LEN({cot_cccd}{dau}:{cot_cccd}{cuoi}&"")=0))')
+        ds.ghi(dau - 2, cot_cccd, thieu, vang, f'SUMPRODUCT(--(LEN({cot_cccd}{dau}:{cot_cccd}{cuoi}&"")=0))')
     for n in so.sheets:
         _bo_gia_tri_luu(so.sheet(n))
     so.dat_lien_ket([])
@@ -295,7 +296,9 @@ def file_in_chung_nhan(duong_dan, muc, bo, cfg):
     so.don_chuoi()
     ra = so.luu()
     with zipfile.ZipFile(io.BytesIO(ra)) as z:
-        xau = [(n, k) for n in z.namelist() if n.endswith(".xml") and n != "xl/styles.xml" for k in [_CCCD.search(z.read(n))] if k]
+        cua_minh = {m.hv.cccd.encode() for m in muc}             # không để sót CCCD của người khác trong mẫu
+        xau = [n for n in z.namelist() if n.endswith(".xml") and n != "xl/styles.xml"
+               and set(_CCCD.findall(z.read(n))) - cua_minh]
         if xau:
-            raise ValueError("File in chứng nhận còn số giống CCCD đầy đủ, app không ghi file này.")
-    return ra, len(muc)
+            raise ValueError("File in chứng nhận còn số CCCD không thuộc danh sách này, app không ghi file này.")
+    return ra, thieu
