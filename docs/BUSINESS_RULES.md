@@ -36,7 +36,7 @@ Tên công ty gần giống file đã có (tương đồng ≥ 0,8 sau khi bỏ 
 
 - Trùng bản ghi (cùng người, cùng lớp): hợp nhất sau khi xác nhận.
 - Một người nhiều lớp: hợp lệ, không xóa.
-- Nhận diện: số CCCD, mã nhân viên, họ tên, ngày sinh, công ty. Chỉ trùng họ tên: cảnh báo, người dùng quyết.
+- Nhận diện: số CCCD, mã nhân viên, họ tên, ngày sinh, công ty. Chỉ trùng họ tên mà khác năm sinh: không tính là trùng.
 - CCCD/hộ chiếu: giữ đầy đủ, không che, ghi vào cột CCCD của hồ sơ; giữ dạng chữ để không mất số 0 đầu. Không ghi vào log, không đưa vào repo. **[chốt]**
 - Ngày học: không đề xuất vào Chủ nhật, ngày lễ. Dữ liệu nhập có ngày đó thì cảnh báo, không tự sửa. **[chốt]**
 
@@ -71,7 +71,8 @@ Giữ số cũ, sao lưu rồi ghi đè. **[chốt, code]** Số đã hủy khô
 - Ghi thêm đợt mới vào file theo dõi chứng nhận hoặc file thẻ: chừa một hàng trống tô đen ngăn với dữ liệu cũ. Thẻ nhóm 3 nhiều nội dung: học viên cùng nội dung nằm liền nhau, số liền nhau, giữa hai nội dung có một hàng trống tô xám. Tạo lại hồ sơ cũ thì không thêm hàng.
 - Ngày quyết định: app đề xuất một ngày chung cho mọi loại hồ sơ của công ty trong file, là hôm sau ngày học cuối cùng của tất cả các lớp; gặp Chủ nhật hoặc ngày lễ thì lấy ngày làm việc kế tiếp. Sửa tay được, nhưng không nhận Chủ nhật, ngày lễ. **[chốt 27/12/2026]**
 - Số quyết định: mỗi loại hồ sơ một dãy, đếm lại từ 1 mỗi tháng. App quét tên file `QĐ <số>-<tháng>` trong thư mục loại hồ sơ đó và đề xuất số nối tiếp của tháng; không lấp số khuyết. Số cách dãy hơn 10 (ví dụ 59 rồi 100) coi là số đứng riêng, app bỏ qua và báo ra. Sửa tay được. **[chốt 27/12/2026]**
-- Kiểm tra trùng học viên: chỉ báo, không tự gộp.
+- Kiểm tra trùng học viên: chỉ báo, không tự gộp, không chặn tạo hồ sơ. Trùng là cùng CẢ họ tên và năm sinh. **[chốt 27/12/2026]**
+- Một học viên ở hai lớp trùng ngày: báo ngay khi nhập ngày và tô cam trên lịch; chỉ nhắc, không chặn.
 - File thẻ (nhóm 3, điện): app nhận dạng theo tên công ty và hiện ra; chọn tay được. Có file tên gần giống thì người dùng phải chọn, hoặc xác nhận tạo file mới.
 - Xuất hồ sơ: chỉ sổ theo dõi (file quyết định, một bản còn VLOOKUP); cập nhật file theo dõi chứng nhận và file thẻ của công ty tại chỗ. Mặc định lưu vào thư mục tháng, người dùng chọn được thư mục khác cho từng loại hồ sơ. Cột số dùng để tra VLOOKUP trong sổ được ẩn. Không xuất file in thẻ, file in chứng nhận riêng. **[chốt 27/12/2026]**
 - Thẻ nhóm 3 có ba sheet `IN 1 dòng`, `IN 2 dòng`, `IN 3 dòng` ngay trong file `THE AT <công ty>`; file đã có thì thêm vào, giữ sheet in cũ; theo số dòng của nội dung huấn luyện, đều có hàng MSNV (để trống thì dồn dòng). MSNV nằm ở cột P của file thẻ; cột L là người phụ trách.

@@ -138,10 +138,10 @@ def test_tim_trung():
     bo = BoDuLieu(hoc_vien=[hv(1, "Người Thử A", 1990, "000000000001"), hv(2, "Người Thu A", 1990, "000000000001"),
                             hv(3, "Người Thử B", 1991), hv(4, "Người Thử B", 1992),
                             hv(5, "Người Thử C", 1993, msnv="M1"), hv(6, "Người Thử D", 1994, msnv="m1"),
-                            hv(7, "Người Thử E", 1995)])
+                            hv(7, "Người Thử E", 1995), hv(8, "người thử e", date(1995, 2, 3)),
+                            hv(9, "Người Thử G", None), hv(10, "Người Thử G", None)])
     assert [(ly, chac, [h.stt for h in ds]) for ly, chac, ds in tim_trung(bo)] == [
-        ("Cùng số CCCD", True, [1, 2]), ("Cùng MSNV", True, [5, 6]),
-        ("Cùng họ tên, khác hoặc thiếu ngày sinh", False, [3, 4])]
+        ("Cùng số CCCD", True, [1, 2]), ("Cùng họ tên và năm sinh", True, [7, 8]), ("Cùng MSNV", True, [5, 6])]
 
 
 def _gop(tmp_path):

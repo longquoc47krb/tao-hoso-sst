@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import openpyxl
 from sst.co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, doc_cccd, doc_cac_ngay, tai_cau_hinh)
-from sst.tinh_gio import ngay_quyet_dinh, gio_can, thieu_gio, kiem_tra_buoi, co_the_tao_ho_so
+from sst.tinh_gio import hoc_vien_chung, ngay_quyet_dinh, gio_can, thieu_gio, kiem_tra_buoi, co_the_tao_ho_so
 from sst.kiem_tra import kiem_tra_du_lieu
 from sst.xep_lich import xep_lich
 from sst.cap_so import so_ke_tiep, so_quyet_dinh, gan_so, dang_ghi
@@ -32,6 +32,17 @@ def bo(lops, hvs, buois=(), **kw):
 
 def loi(ds):
     return [str(x) for x in ds if x.muc == "loi"]
+
+
+class HocVienChung(unittest.TestCase):
+    def test_nguoi_o_nhieu_lop(self):
+        sinh = date(1990, 1, 2)
+        bo = BoDuLieu(lop=[LopHoc(m) for m in ("N1", "N3-01", "SCC-01")],
+                      hoc_vien=[HocVien(1, "Người Thử A", sinh, lop=["SCC-01", "N1"]),
+                                HocVien(2, "người thử a", 1990, lop=["N3-01"]),           # hai dòng, cùng tên và năm sinh
+                                HocVien(3, "Người Thử A", date(1991, 1, 2), lop=["N3-01"])])
+        self.assertEqual(hoc_vien_chung(bo), {("N1", "N3-01"): ["Người Thử A"], ("N1", "SCC-01"): ["Người Thử A"],
+                                              ("N3-01", "SCC-01"): ["Người Thử A"]})
 
 
 class NgayQuyetDinh(unittest.TestCase):
@@ -108,7 +119,11 @@ class Trung(unittest.TestCase):
     def test_trung_hoc_vien_va_gv(self):
         b = bo([lop("N1", nhom=1), lop("N2", nhom=2, gv=("GV B",))], [nguoi(1, "N1", "N2")],
                [buoi(1, ["N1"]), buoi(1, ["N2"], gv="GV B")])
-        self.assertTrue(any("Người 1 trùng giờ" in s for s in loi(kiem_tra_buoi(b, CFG, NAY))))
+        ds = kiem_tra_buoi(b, CFG, NAY)
+        self.assertEqual(loi(ds), [])                                       # chỉ nhắc, không chặn
+        self.assertTrue(any("Người 1 trùng giờ" in str(x) for x in ds))
+        b = bo([lop("N1", nhom=1)], [nguoi(1, "N1")], [buoi(1, ["N1"]), buoi(1, ["N1"], gv="GV B")])
+        self.assertTrue(any("Lớp N1 có hai buổi trùng giờ" in s for s in loi(kiem_tra_buoi(b, CFG, NAY))))
         b = bo([lop("N1", nhom=1), lop("N2", nhom=2)], [nguoi(1, "N1"), nguoi(2, "N2")],
                [buoi(1, ["N1"]), buoi(1, ["N2"])])
         self.assertTrue(any("Giảng viên" in s for s in loi(kiem_tra_buoi(b, CFG, NAY))))
@@ -196,7 +211,9 @@ class KiemTra(unittest.TestCase):
     def test_trung_nguoi(self):
         a, c = nguoi(1, "N1", ten="An"), nguoi(1, "N1", ten="an")
         b = bo([lop("N1", nhom=1)], [a, c])
-        self.assertTrue(any("trùng" in s for s in loi(kiem_tra_du_lieu(b).loi)))
+        ds = kiem_tra_du_lieu(b).loi
+        self.assertTrue(any("trùng" in str(x) and x.muc == "canhbao" for x in ds))      # nhắc, không chặn
+        self.assertFalse(any("trùng" in s for s in loi(ds)))
 
 
 class DocFile(unittest.TestCase):

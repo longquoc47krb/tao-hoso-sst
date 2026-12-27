@@ -7,7 +7,7 @@ from tkinter import ttk
 from .co_ban import doc_cac_ngay
 from .lich_xem import MO, NAVY, NHAT
 
-CHON = "#0A5FD1"
+CHON, CAM, DO = "#0A5FD1", "#FFD9A0", "#B3261E"
 
 
 def rut_gon(ds):
@@ -27,9 +27,10 @@ class ChonNgay(tk.Toplevel):
     """self.kq: [ngày] sau khi chọn, None nếu đóng.
     nhieu=True: chọn nhiều ngày học. nhieu=False: một ngày (ngày quyết định, ngày ký)."""
 
-    def __init__(self, cha, cfg, dang=(), nhieu=True):
+    def __init__(self, cha, cfg, dang=(), nhieu=True, ban=None):
         super().__init__(cha)
         self.cfg, self.nhieu, self.kq = cfg, nhieu, None
+        self.ban = ban or {}          # {ngày: lý do}: học viên của lớp này đã học lớp khác; vẫn chọn được
         self.chon = set(dang)
         moc = min(self.chon) if self.chon else date.today()
         self.nam, self.thang = moc.year, moc.month
@@ -48,6 +49,9 @@ class ChonNgay(tk.Toplevel):
         self.l_chon = ttk.Label(self, foreground=MO, wraplength=300, padding=(12, 6))
         if nhieu:
             self.l_chon.pack(anchor="w")
+            self.l_ban = ttk.Label(self, foreground=DO, wraplength=300, padding=(12, 0, 12, 6))
+            if self.ban:
+                self.l_ban.pack(anchor="w")
             h = ttk.Frame(self, padding=(12, 0, 12, 10))
             h.pack(fill="x")
             ttk.Button(h, text="Xong", style="Chinh.TButton", command=self.xong).pack(side="right")
@@ -73,12 +77,18 @@ class ChonNgay(tk.Toplevel):
                 d = date(self.nam, self.thang, so)
                 dang = d in self.chon
                 khoa_ = not dang and la_ngay_nghi(d, self.cfg)
-                tk.Button(self.luoi, text=str(so), width=3, relief="flat", bd=0, pady=4,
-                          bg=CHON if dang else "white" if khoa_ else NHAT, fg="white" if dang else NAVY,
+                nut = tk.Button(self.luoi, text=str(so), width=3, relief="flat", bd=0, pady=4,
+                          bg=(DO if d in self.ban else CHON) if dang else "white" if khoa_ else CAM if d in self.ban
+                          else NHAT, fg="white" if dang else NAVY,
                           disabledforeground="#C3C9D4", state="disabled" if khoa_ else "normal",
-                          command=lambda d=d: self.bam(d)).grid(row=r, column=c, padx=1, pady=1)
+                          command=lambda d=d: self.bam(d))
+                nut.grid(row=r, column=c, padx=1, pady=1)
         self.l_chon.config(text=f"Đã chọn {len(self.chon)} ngày: {rut_gon(self.chon)}" if self.chon
                            else "Bấm vào các ngày đã học.")
+        if self.nhieu and self.ban:
+            trung = [f"{d:%d/%m}: {self.ban[d]}" for d in sorted(self.chon) if d in self.ban]
+            self.l_ban.config(text="Trùng ngày\n" + "\n".join(trung) if trung
+                              else "Ô màu cam: có học viên của lớp này đang học lớp khác.")
 
     def bam(self, d):
         if not self.nhieu:
@@ -96,10 +106,10 @@ class ChonNgay(tk.Toplevel):
         self.destroy()
 
 
-def chon_vao(cha, cfg, bien, nhieu=True):
+def chon_vao(cha, cfg, bien, nhieu=True, ban=None):
     """Mở lịch cho một ô ngày và ghi kết quả vào ô."""
     cu = cha.grab_current()
-    h = ChonNgay(cha, cfg, doc_cac_ngay(bien.get()) or (), nhieu)
+    h = ChonNgay(cha, cfg, doc_cac_ngay(bien.get()) or (), nhieu, ban)
     x, y = cha.winfo_pointerx(), cha.winfo_pointery()
     h.update_idletasks()
     h.geometry(f"+{max(0, min(x - 60, h.winfo_screenwidth() - h.winfo_reqwidth()))}"

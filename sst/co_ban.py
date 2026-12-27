@@ -56,6 +56,12 @@ def doc_ngay(v):
         return None
 
 
+def khoa_nguoi(h):
+    """Hai dòng là cùng một học viên khi trùng CẢ họ tên và năm sinh; thiếu năm sinh thì không gộp với ai."""
+    nam = getattr(h.ngay_sinh, "year", h.ngay_sinh)
+    return (khoa(h.ho_ten), nam) if h.ho_ten and nam else ("", h.stt)
+
+
 def doc_ngay_sinh(v):
     """Ngày sinh đầy đủ (date) hoặc chỉ năm sinh (int). None nếu trống/sai."""
     d = doc_ngay(v)

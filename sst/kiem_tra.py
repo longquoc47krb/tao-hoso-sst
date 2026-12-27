@@ -1,6 +1,6 @@
 """Kiểm tra dữ liệu nhập (mục 2.3)."""
 import re
-from .co_ban import khoa, LOAI
+from .co_ban import khoa_nguoi, khoa, LOAI
 
 
 def kiem_tra_du_lieu(bo):
@@ -59,11 +59,10 @@ def kiem_tra_du_lieu(bo):
                 bo.bao("loi", f"{h.ho_ten}: thiếu giới tính (cần cho nhóm {l.nhom}).", *o)
             if l.nghi_dinh == "62" and not re.fullmatch(r"[1-5]/5", h.bac_dien):
                 bo.bao("loi", f"{h.ho_ten}: thiếu bậc an toàn điện.", *o, "Ghi 1/5 đến 5/5")
-        # cùng họ tên + ngày sinh là một người, trừ khi số CCCD khác nhau
-        for k in da_gap:
-            if khoa(k.ho_ten) == khoa(h.ho_ten) and k.ngay_sinh == h.ngay_sinh \
-                    and not (k.cccd and h.cccd and k.cccd != h.cccd):
-                bo.bao("loi", f"{h.ho_ten} bị trùng với dòng {k.dong}.", *o, "Gộp về một dòng")
+        # một người ghi hai dòng: chỉ nhắc, người dùng tự quyết
+        k = next((k for k in da_gap if khoa_nguoi(k) == khoa_nguoi(h)), None)
+        if k:
+            bo.bao("canhbao", f"{h.ho_ten} trùng họ tên và năm sinh với dòng {k.dong}.", *o, "Nếu là một người thì gộp về một dòng")
         da_gap.append(h)
     return bo
 
@@ -80,10 +79,8 @@ def tim_trung(bo):
 
     ra = []
     ra += [("Cùng số CCCD", True, ds) for ds in nhom(lambda h: h.cccd)]
-    ra += [("Cùng họ tên và ngày sinh", True, ds)
-           for ds in nhom(lambda h: h.ngay_sinh and (khoa(h.ho_ten), h.ngay_sinh))]
+    ra += [("Cùng họ tên và năm sinh", True, ds) for ds in nhom(lambda h: h.ngay_sinh and khoa_nguoi(h))]
     ra += [("Cùng MSNV", True, ds) for ds in nhom(lambda h: khoa(h.msnv))]
-    ra += [("Cùng họ tên, khác hoặc thiếu ngày sinh", False, ds) for ds in nhom(lambda h: khoa(h.ho_ten))]
     # cùng một cặp người chỉ báo lý do mạnh nhất
     gap, kq = set(), []
     for ly_do, chac, ds in ra:

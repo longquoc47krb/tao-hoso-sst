@@ -4,6 +4,7 @@
     python cong_cu/tao_thu_nghiem.py --lam-moi        # xóa bộ cũ, tạo lại từ đầu
     python cong_cu/tao_thu_nghiem.py --nguoi 10 --loai 44 62 --dich thu_muc_khac
     python cong_cu/tao_thu_nghiem.py --hai-dot        # chỉ tạo 2 file nhập: một công ty, hai đợt đào tạo
+    python cong_cu/tao_thu_nghiem.py --trung-hoc-vien # chỉ tạo 2 file nhập: một người học nhiều lớp
 
 Gồm bản sao các thư mục hồ sơ 2027 (chỉ đọc nguồn) và file nhập toàn học viên giả.
 Không có --lam-moi thì không xóa, không ghi đè thứ gì đã có.
@@ -87,6 +88,19 @@ DOT = {
 HOC_TIEP = {"N3-01": "N3-02", "N3-02": "N3-01"}
 
 
+# Một người học nhiều lớp (--trung-hoc-vien). Lớp để trống ngày là để thử chia ngày; N1-01 và N3-01 trùng sẵn 08/12.
+CTY_TRUNG = "CÔNG TY TNHH MÔ PHỎNG TRÙNG HỌC VIÊN"
+LOP_TRUNG = [
+    ("44", "N1-01", 1, "", "Lần đầu", "07,08/12/2026", 0, "", "Trưởng phòng"),
+    ("44", "N3-01", 3, "KTAT làm việc trên cao", "Lần đầu", "08,09,10/12/2026", 1, "", "Công nhân"),
+    ("44", "N3-02", 3, "KTAT hàn, cắt kim loại", "Lần đầu", None, 1, "", "Thợ hàn"),
+    ("44", "N6-01", 6, "", "Lần đầu", "11/12/2026", 0, "", "An toàn vệ sinh viên"),
+    ("62", "DIEN-01", None, "", "Lần đầu", None, 0, "", "Thợ điện"),
+    ("SCC", "SCC-01", None, "", "Lần đầu", None, 0, "Người lao động", "Công nhân"),
+]
+HOC_THEM = {"N1-01": ["N3-01"], "N3-01": ["N3-02", "DIEN-01"], "N3-02": ["DIEN-01"], "N6-01": ["SCC-01", "N3-02"]}
+
+
 def sinh_nguoi(loai, moi_lop, hat_giong=1, cac_lop=None, da_co=()):
     """[{ten, gt, sinh, cccd, msnv, cv, bac, lop}] cho các nghị định trong `loai`.
     Chữ đệm 'Thử' để không nhầm với người thật; CCCD đầu 000 là mã tỉnh không tồn tại."""
@@ -159,13 +173,37 @@ def hai_dot(dich="thu_nghiem", moi_lop=3, hat_giong=1, ghi_de=False):
     return ds
 
 
-def file_khach(moi_lop=3, hat_giong=1):
+def trung_hoc_vien(dich="thu_nghiem", moi_lop=3, hat_giong=5, ghi_de=False):
+    """Hai file nhập có học viên học nhiều lớp: file nội bộ (vài lớp đã có ngày) và danh sách khách (chưa có ngày)."""
+    ds = [os.path.join(dich, f"Trung_hoc_vien_{x}_gia.xlsx") for x in ("noi_bo", "khach")]
+    co = [os.path.basename(p) for p in ds if os.path.exists(p)]
+    if co and not ghi_de:
+        raise SystemExit("Đã có " + ", ".join(co) + "; thêm --lam-moi để tạo lại.")
+    os.makedirs(dich, exist_ok=True)
+    nguoi = sinh_nguoi(LOAI, max(3, moi_lop), hat_giong, LOP_TRUNG)
+    for ma, them in HOC_THEM.items():
+        h = next(x for x in nguoi if x["lop"][0] == ma)
+        h["lop"] += them
+        if "DIEN-01" in them:
+            h["bac"] = "3/5"
+    dau = lambda ma: [x for x in nguoi if x["lop"][0] == ma]
+    a, b = dau("N6-01")[1], dau("SCC-01")[1]            # một người ghi hai dòng: cùng họ tên và năm sinh
+    b.update(ten=a["ten"], gt=a["gt"], sinh=a["sinh"])
+    a, b = dau("N6-01")[2], dau("SCC-01")[2]            # hai người khác nhau: cùng họ tên, khác năm sinh
+    b.update(ten=a["ten"], gt=a["gt"], sinh=a["sinh"].replace(year=a["sinh"].year + 1, day=1))
+    file_noi_bo(LOAI, cty=CTY_TRUNG, cac_lop=LOP_TRUNG, nguoi=nguoi, ngay_qd=None).save(ds[0])
+    chi_44 = [{**h, "lop": [m for m in h["lop"] if m.startswith("N")]} for h in nguoi]
+    file_khach(cty=CTY_TRUNG, cac_lop=LOP_TRUNG, nguoi=[h for h in chi_44 if h["lop"]]).save(ds[1])
+    return ds
+
+
+def file_khach(moi_lop=3, hat_giong=1, cty=CTY, cac_lop=None, nguoi=None):
     """Danh sách theo mẫu gửi khách (chỉ NĐ44): ngày học và giảng viên nhập trong app."""
     wb = khach(list(NOI_DUNG))
-    wb["THÔNG TIN"]["B4"] = CTY
-    lop = {l[1]: l for l in LOP}
+    wb["THÔNG TIN"]["B4"] = cty
+    lop = {l[1]: l for l in cac_lop or LOP}
     dem = {}
-    for h in sinh_nguoi(("44",), moi_lop, hat_giong):
+    for h in nguoi or sinh_nguoi(("44",), moi_lop, hat_giong):
         for ma in h["lop"]:
             nhom, noi_dung = lop[ma][2], lop[ma][3]
             dem[nhom] = dem.get(nhom, 0) + 1
@@ -299,9 +337,13 @@ def main():
     a.add_argument("--hat-giong", type=int, default=1, help="đổi số này để sinh bộ tên khác")
     a.add_argument("--lam-moi", action="store_true", help="xóa bộ cũ rồi tạo lại")
     a.add_argument("--hai-dot", action="store_true", help="chỉ tạo 2 file nhập của một công ty giả, hai đợt đào tạo")
+    a.add_argument("--trung-hoc-vien", action="store_true", help="chỉ tạo 2 file nhập có học viên học nhiều lớp")
     t = a.parse_args()
     if not 1 <= t.nguoi <= 30:
         a.error("--nguoi từ 1 đến 30")
+    if t.trung_hoc_vien:
+        print("File nhập:", *map(os.path.abspath, trung_hoc_vien(t.dich, t.nguoi, ghi_de=t.lam_moi)), sep="\n  ")
+        return
     if t.hai_dot:
         print("File nhập:", *map(os.path.abspath, hai_dot(t.dich, t.nguoi, t.hat_giong, t.lam_moi)), sep="\n  ")
         return

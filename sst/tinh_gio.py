@@ -1,7 +1,7 @@
 """Số giờ cần / đã học, kiểm tra trùng giờ và các giới hạn bắt buộc (mục 3)."""
 from collections import defaultdict
 from datetime import timedelta
-from .co_ban import khoa, Loi
+from .co_ban import khoa, khoa_nguoi, Loi
 
 
 def gio_can(lop, cfg):
@@ -121,8 +121,14 @@ def kiem_tra_buoi(bo, cfg, luc, lich_khac=()):
             ngay = f"{a.ngay:%d/%m/%Y}"
             if khoa(a.giang_vien) and khoa(a.giang_vien) == khoa(b.giang_vien):
                 bao("loi", f"Giảng viên {a.giang_vien} trùng giờ ngày {ngay}.", b, "Đổi giờ hoặc giảng viên")
-            for s in sorted(nguoi(a) & nguoi(b)):
-                bao("loi", f"Học viên {ten[s]} trùng giờ ngày {ngay}.", b, "Đổi giờ một buổi")
+            cung = [m for m in a.lop if m in b.lop]
+            if cung:                    # một lớp hai buổi chồng giờ là nhập nhầm, làm sai số giờ đã học
+                bao("loi", f"Lớp {', '.join(cung)} có hai buổi trùng giờ ngày {ngay}.", b, "Đổi giờ một buổi")
+                continue
+            cua_a = {khoa_nguoi(h) for h in bo.hoc_vien if h.stt in nguoi(a)}
+            for h in bo.hoc_vien:       # học viên ở hai lớp khác nhau: chỉ nhắc, không chặn tạo hồ sơ
+                if h.stt in nguoi(b) and khoa_nguoi(h) in cua_a:
+                    bao("canhbao", f"Học viên {h.ho_ten} trùng giờ ngày {ngay}.", b, "Đổi giờ một buổi")
 
     for b in hieu_luc:
         for k in lich_khac:
@@ -153,6 +159,24 @@ def kiem_tra_buoi(bo, cfg, luc, lich_khac=()):
     return kq
 
 
+def hoc_vien_chung(bo):
+    """{(mã a, mã b): [họ tên]}: học viên có ở cả hai lớp. Hai dòng cùng họ tên và năm sinh tính là một người."""
+    nguoi = {}
+    for h in bo.hoc_vien:
+        nguoi.setdefault(khoa_nguoi(h), (h.ho_ten, set()))[1].update(h.lop)
+    kq, ma = {}, [l.ma for l in bo.lop]
+    for ten, lop in nguoi.values():
+        cua = [m for m in ma if m in lop]
+        for i, a in enumerate(cua):
+            for b in cua[i + 1:]:
+                kq.setdefault((a, b), []).append(ten)
+    return kq
+
+
+def vai_ten(ds, toi_da=3):
+    return ", ".join(ds[:toi_da]) + (f" và {len(ds) - toi_da} người khác" if len(ds) > toi_da else "")
+
+
 def kiem_tra_trung_ngay(bo, cfg):
     """Lớp chỉ ghi ngày thì không biết giờ: cảnh báo khi một học viên hoặc giảng viên ở hai lớp cùng ngày.
     Hai lớp đều có buổi học thì đã so theo giờ ở kiem_tra_buoi."""
@@ -170,20 +194,19 @@ def kiem_tra_trung_ngay(bo, cfg):
         ds = sorted(ds)
         return ", ".join(f"{d:%d/%m/%Y}" for d in ds[:5]) + (f" (và {len(ds) - 5} ngày khác)" if len(ds) > 5 else "")
 
-    kq = []
+    kq, hv_chung = [], hoc_vien_chung(bo)
     ma = [l.ma for l in bo.lop]
     for i, a in enumerate(ma):
         for b in ma[i + 1:]:
             chung = ngay[a] & ngay[b]
             if not chung or not {a, b} & chi_ngay:
                 continue
-            nguoi = [h.ho_ten for h in bo.hoc_vien if a in h.lop and b in h.lop]
+            nguoi = hv_chung.get((a, b))
             if nguoi:
-                ten = ", ".join(nguoi[:3]) + (f" và {len(nguoi) - 3} người khác" if len(nguoi) > 3 else "")
                 can = gio_can(bo.tim_lop(a), cfg) + gio_can(bo.tim_lop(b), cfg)
                 toi_da = len(ngay[a] | ngay[b]) * cfg["gio_toi_da_ngay"]
                 qua = f" Tổng cần {can:g} giờ, vượt {toi_da:g} giờ của các ngày đã ghi." if can > toi_da else ""
-                kq.append(Loi("canhbao", f"Học viên {ten} học cả lớp {a} và {b} trong ngày {chu(chung)}.{qua}",
+                kq.append(Loi("canhbao", f"Học viên {vai_ten(nguoi)} học cả lớp {a} và {b} trong ngày {chu(chung)}.{qua}",
                               "LỚP HỌC", bo.tim_lop(b).dong, "Kiểm tra lại ngày học thực tế"))
             for k in sorted(set(gv[a]) & set(gv[b])):
                 kq.append(Loi("canhbao", f"Giảng viên {gv[a][k]} ghi ở cả lớp {a} và {b} ngày {chu(chung)}.",

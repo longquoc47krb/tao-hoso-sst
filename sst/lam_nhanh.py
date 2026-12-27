@@ -13,7 +13,7 @@ from .lich_xem import MO, NAVY, NHAT, KhungCuon
 from .o_goi_y import HopDanhMuc, OGoiY
 from .quyet_dinh import THANG, CanChonCanCu
 from .so_qd import quet, so_tiep
-from .tinh_gio import la_ngay_nghi, ngay_quyet_dinh
+from .tinh_gio import hoc_vien_chung, la_ngay_nghi, ngay_quyet_dinh, vai_ten
 
 TEN_ND = {"44": "ATVSLĐ (NĐ 44)", "25": "Hóa chất (NĐ 25)", "62": "An toàn điện (NĐ 62)", "SCC": "Sơ cấp cứu"}
 
@@ -93,6 +93,8 @@ class LamNhanh(ttk.Frame):
                    command=lambda: app.thu(self.sua_danh_muc)).pack(side="right")
         self.bang = ttk.Frame(f)
         self.bang.pack(fill="x")
+        self.l_trung = tk.Label(f, bg="#FFF1D6", fg="#8A1010", justify="left", anchor="w", padx=14, pady=8,
+                                wraplength=1060)       # học viên học hai lớp trùng ngày, hiện ngay khi nhập ngày
         self._tieu_de(f, "4. Chứng nhận và thẻ an toàn")
         self.khung_qd = ttk.Frame(f)
         self.khung_qd.pack(fill="x")
@@ -239,14 +241,17 @@ class LamNhanh(ttk.Frame):
             h = ttk.Frame(self.bang)
             h.grid(row=r, column=4, sticky="we", padx=4, pady=3)
             ttk.Button(h, text="Lịch", style="Nho.TButton", state="disabled" if co_buoi else "normal",
-                       command=lambda v=vn: self.app.thu(lambda: chon_vao(self, self.app.cfg, v))).pack(side="right")
+                       command=lambda v=vn, m=l.ma: self.app.thu(
+                           lambda: chon_vao(self, self.app.cfg, v, ban=self._ngay_ban(m)))).pack(side="right")
             ttk.Entry(h, textvariable=vn, width=22, state="disabled" if co_buoi else "normal").pack(
                 side="left", fill="x", expand=True, padx=(0, 4))
             OGoiY(self.bang, vg, self.app._giang_vien, 3, lambda x: dm.them("giang_vien", x), 22).grid(
                 row=r, column=5, sticky="we", padx=4, pady=3)
             vg.trace_add("write", lambda *_: self._cu())
-            vn.trace_add("write", lambda *_: (self._de_xuat_ngay(), self._cu()))
+            vn.trace_add("write", lambda *_: (self._bao_trung_ngay(), self._de_xuat_ngay(), self._cu()))
             self.hang.append((l, co_buoi, vn, vg))
+        self.hv_chung = hoc_vien_chung(bo)
+        self._bao_trung_ngay()
         if moi_file:
             self.the, self.so_chon, self.hien_file, self.cty_the = {}, {}, False, None
             self.goi_ngay, self.goi_so, self.qd, self.o_goi = "", {}, {}, None
@@ -441,16 +446,39 @@ class LamNhanh(ttk.Frame):
             self.khung_file.pack_forget()
         self._cu()
 
+    def _ngay_cua_lop(self):
+        """{mã lớp: [ngày học đang ghi trên trang]}; rỗng khi chưa nhập hoặc gõ dở."""
+        return {l.ma: [b.ngay for b in self.app.phien.bo.buoi if l.ma in b.lop and b.trang_thai != "Hủy"]
+                if co_buoi else doc_cac_ngay(vn.get()) or [] for l, co_buoi, vn, _ in self.hang}
+
     def _ngay_cuoi(self):
         """Ngày học cuối cùng của tất cả các lớp; None khi còn lớp chưa có ngày."""
-        ds = []
-        for l, co_buoi, vn, _ in self.hang:
-            ng = [b.ngay for b in self.app.phien.bo.buoi if l.ma in b.lop and b.trang_thai != "Hủy"] \
-                if co_buoi else doc_cac_ngay(vn.get())
-            if not ng:
-                return None
-            ds += ng
-        return max(ds, default=None)
+        ds = self._ngay_cua_lop().values()
+        return max(map(max, ds)) if ds and all(ds) else None
+
+    def _bao_trung_ngay(self):
+        """Báo ngay khi một học viên có hai lớp cùng ngày. Chỉ nhắc: học hai buổi khác giờ trong ngày là được."""
+        ngay, dong = self._ngay_cua_lop(), []
+        for (a, b), ten in self.hv_chung.items():
+            chung = set(ngay.get(a, ())) & set(ngay.get(b, ()))
+            if chung:
+                dong.append(f"• {vai_ten(ten)}: lớp {a} và {b} cùng ngày {rut_gon(chung)}")
+        if dong:
+            self.l_trung.config(text="Học viên trùng ngày học giữa các lớp (chỉ nhắc, vẫn tạo được hồ sơ):\n"
+                                + "\n".join(dong[:8]) + (f"\n… và {len(dong) - 8} trường hợp khác" if len(dong) > 8 else ""))
+            self.l_trung.pack(fill="x", pady=(8, 0), after=self.bang)
+        else:
+            self.l_trung.pack_forget()
+
+    def _ngay_ban(self, ma):
+        """{ngày: 'ai học lớp nào'}: những ngày học viên của lớp này đã có lớp khác, để tô trên lịch."""
+        ngay, ban = self._ngay_cua_lop(), {}
+        for cap, ten in self.hv_chung.items():
+            if ma in cap:
+                khac = cap[1] if cap[0] == ma else cap[0]
+                for d in set(ngay.get(khac, ())):
+                    ban.setdefault(d, []).append(f"{vai_ten(ten, 2)} học lớp {khac}")
+        return {d: "; ".join(x) for d, x in ban.items()}
 
     def _de_xuat_ngay(self):
         """Đề xuất ngày quyết định theo ngày học. Ngày người dùng tự gõ, hoặc có sẵn trong file, thì giữ."""
@@ -590,7 +618,7 @@ class LamNhanh(ttk.Frame):
         w.geometry("1080x480")
         w.transient(self.app)
         ttk.Label(w, padding=(12, 10), wraplength=1040, foreground=MO,
-                  text=f"Đỏ: gần như chắc chắn trùng. Vàng: chỉ cùng tên, có thể là hai người. App không tự gộp. Nếu "
+                  text="Chỉ để nhắc, vẫn tạo được hồ sơ. Khác năm sinh thì không tính là trùng. App không tự gộp. Nếu "
                        f"trùng, sửa sheet HỌC VIÊN trong {os.path.basename(p.file_nhap)}, lưu, đóng Excel rồi chọn "
                        "lại file.").pack(anchor="w")
         b = Bang(w, (("Lý do", 260), ("Dòng", 60), ("Họ và tên", 220), ("Ngày sinh", 100), ("CCCD", 130),
@@ -700,7 +728,10 @@ class LamNhanh(ttk.Frame):
                 return
             _, ok, ds, muc, cb = kq
             self._bao([("Lỗi: " if x.muc == "loi" else "Lưu ý: ") + x.thong_bao
-                       for x in sorted(ds, key=lambda x: x.muc != "loi")] + [f"Lưu ý: {c}" for c in la + cb])
+                       for x in sorted(ds, key=lambda x: x.muc != "loi")] + [f"Lưu ý: {c}" for c in la + cb] +
+                      [f"Lưu ý: {ds_[0].ho_ten} ghi ở {len(ds_)} dòng ({', '.join(str(h.dong) for h in ds_)}), cùng họ tên "
+                       "và năm sinh. Nếu là một người thì gộp về một dòng."
+                       for ly, _, ds_ in tim_trung(p.bo) if ly == "Cùng họ tên và năm sinh"])
             self.b_so.dat([((m.so_ghi, m.hv.ho_ten, m.lop.ma, ", ".join(_ngay(d) for d in m.ngay), _ngay(m.ky),
                              "đã có trong file, giữ số cũ" if m.da_co else ""), "") for m in muc])
             if muc:
