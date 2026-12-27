@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import openpyxl
 from sst.co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, doc_cccd, doc_cac_ngay, tai_cau_hinh)
-from sst.tinh_gio import gio_can, thieu_gio, kiem_tra_buoi, co_the_tao_ho_so
+from sst.tinh_gio import ngay_quyet_dinh, gio_can, thieu_gio, kiem_tra_buoi, co_the_tao_ho_so
 from sst.kiem_tra import kiem_tra_du_lieu
 from sst.xep_lich import xep_lich
 from sst.cap_so import so_ke_tiep, so_quyet_dinh, gan_so, dang_ghi
@@ -32,6 +32,16 @@ def bo(lops, hvs, buois=(), **kw):
 
 def loi(ds):
     return [str(x) for x in ds if x.muc == "loi"]
+
+
+class NgayQuyetDinh(unittest.TestCase):
+    def test_hom_sau_ngay_hoc_cuoi(self):
+        cfg = {"ngay_le_co_dinh": ["01/01", "30/04", "01/05", "02/09"], "ngay_le_them": {"2027": ["03/05/2027"]}}
+        for hoc, qd in (([date(2026, 12, 16), date(2026, 12, 14)], date(2026, 12, 17)),
+                        ([date(2026, 12, 19)], date(2026, 12, 21)),          # Thứ bảy: bỏ Chủ nhật
+                        ([date(2026, 12, 31)], date(2027, 1, 2)),            # bỏ Tết dương lịch
+                        ([date(2027, 4, 29)], date(2027, 5, 4))):            # 30/4, 1/5, CN, nghỉ bù
+            self.assertEqual(ngay_quyet_dinh(hoc, cfg), qd)
 
 
 class Ngay(unittest.TestCase):

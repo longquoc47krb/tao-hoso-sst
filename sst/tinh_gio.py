@@ -1,5 +1,6 @@
 """Số giờ cần / đã học, kiểm tra trùng giờ và các giới hạn bắt buộc (mục 3)."""
 from collections import defaultdict
+from datetime import timedelta
 from .co_ban import khoa, Loi
 
 
@@ -66,6 +67,14 @@ def la_ngay_nghi(ngay, cfg, them=()):
     if ngay.strftime("%d/%m/%Y") in cfg["ngay_le_them"].get(str(ngay.year), []) or ngay in them:
         return "ngày nghỉ"
     return ""
+
+
+def ngay_quyet_dinh(ngay_hoc, cfg):
+    """Ngày quyết định đề xuất: hôm sau ngày học cuối cùng; gặp Chủ nhật, ngày lễ thì lùi tới ngày làm việc kế tiếp."""
+    d = max(ngay_hoc) + timedelta(1)
+    while la_ngay_nghi(d, cfg):
+        d += timedelta(1)
+    return d
 
 
 def kiem_tra_buoi(bo, cfg, luc, lich_khac=()):
@@ -194,7 +203,7 @@ def kiem_tra_lop_chi_co_ngay(bo, cfg, hom_nay):
                           "Nhập ngày đã học hoặc chia lịch"))
         elif max(l.ngay) >= hom_nay:
             kq.append(Loi("loi", f"Lớp {l.ma} có ngày {max(l.ngay):%d/%m/%Y} chưa học xong.",
-                          "LỚP HỌC", l.dong, "Chia lịch, học xong rồi xác nhận từng buổi"))
+                          "LỚP HỌC", l.dong, "Nhập thêm buổi đã học"))
         elif len(l.ngay) * cfg["gio_toi_da_ngay"] < gio_can(l, cfg):
             thieu = gio_can(l, cfg) - len(l.ngay) * cfg["gio_toi_da_ngay"]
             kq.append(Loi("canhbao", f"Lớp {l.ma} có {len(l.ngay)} ngày, còn thiếu ít nhất {thieu:g} giờ.",

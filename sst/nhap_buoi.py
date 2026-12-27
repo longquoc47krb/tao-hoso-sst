@@ -3,8 +3,10 @@ App chỉ ghi đúng ngày, giờ người dùng nhập; không tự thêm ngày
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .chon_ngay import chon_vao
 from .co_ban import chuan
 from .lich_xem import MO, NAVY
+from .o_goi_y import OGoiY
 
 COT = (("Các ngày đã học", 30), ("Giờ học mỗi ngày", 26), ("Lớp cùng dự", 26), ("Giảng viên", 26),
        ("STT vắng", 9))
@@ -59,7 +61,12 @@ class NhapBuoi(tk.Toplevel):
                 w.bind("<<ComboboxSelected>>", lambda e, b=b, cu=cu: b.set(", ".join(dict.fromkeys(
                     [x.strip() for x in cu[0].split(",") if x.strip()] + [b.get()]))))
             elif c == 3:
-                w = ttk.Combobox(self.bang, textvariable=b, values=self.app._giang_vien(), width=rong)
+                w = OGoiY(self.bang, b, self.app._giang_vien, 1, lambda x: self.app.dm.them("giang_vien", x), rong)
+            elif c == 0:
+                w = ttk.Frame(self.bang)
+                ttk.Button(w, text="Lịch", style="Nho.TButton",
+                           command=lambda b=b: chon_vao(self, self.app.cfg, b)).pack(side="right")
+                ttk.Entry(w, textvariable=b, width=rong - 6).pack(side="left", fill="x", expand=True, padx=(0, 4))
             else:
                 w = ttk.Entry(self.bang, textvariable=b, width=rong)
             w.grid(row=r, column=c, sticky="we", padx=2, pady=3)

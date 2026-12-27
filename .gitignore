@@ -17,3 +17,6 @@ SAO LUU*/
 
 # Cấu hình thật có họ tên giảng viên; xem cau_hinh.mau.json
 cau_hinh.json
+
+# Bộ thử nghiệm sinh bởi cong_cu/tao_thu_nghiem.py (có bản sao biểu mẫu thật)
+thu_nghiem/

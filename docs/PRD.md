@@ -58,7 +58,7 @@ Tài liệu này tạm lấy cột "Đề xuất". Cần chủ dự án xác nh�
 - **Q1.** Công nghệ: chuyển hẳn sang Tauri + React, hay giữ giao diện Tkinter và nâng cấp dần? (ARCHITECTURE.md)
 - **Q2.** M1–M5 ở trên.
 - **Q3.** Đã chốt: lưu CCCD đầy đủ, không ẩn. Còn mở: danh sách ngày Tết, Giỗ Tổ và nghỉ bù năm 2026 (cấu hình đang trống).
-- **Q4.** Nhóm 4: mẫu sổ và có cấp giấy gì không.
+- **Q4.** Đã chốt: nhóm 4 chỉ điền thẳng vào sổ trong file quyết định.
 - **Q5.** NĐ25: nhóm có chuỗi số riêng hay chung một chuỗi trong file.
 - **Q6.** SCC: biểu mẫu và quy trình đầy đủ, chuỗi số.
 - **Q7.** Chương trình từng nhóm: danh sách nội dung, số giờ, nội dung nào ghép được (đặc biệt chuyên đề nhóm 3).

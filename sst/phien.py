@@ -8,7 +8,7 @@ from datetime import date, datetime, time
 import openpyxl
 
 from .an_toan import ghi_nhieu_file
-from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa
+from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa, chu_cong_ty, chu_ngay_sinh
 from .doc_file import doc_file
 from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, trang_theo_doi, vi_tri
 from .lich_su import lich_giang_vien, luu_lich
@@ -152,7 +152,7 @@ class Phien:
                     b = BuoiHoc(n, tu, den, lop=list(lop), giang_vien=gv, vang=set(vang), trang_thai="Đã học")
                     if not b.da_ket_thuc(luc):
                         raise ValueError(f"Buổi {n:%d/%m/%Y} {tu:%H:%M}-{den:%H:%M} chưa kết thúc. "
-                                         "Buổi sắp học thì dùng Xếp lịch hoặc Thêm buổi.")
+                                         "Chỉ nhập buổi đã học xong.")
                     moi.append(b)
         khac, cu, dang_sua = self.lich_khac(), self.bo.buoi, self.sua_lich
         truoc = {x.thong_bao for x in kiem_tra_buoi(self.bo, self.cfg, luc, khac)}
@@ -164,7 +164,7 @@ class Phien:
             if loi:
                 them = f"\n… và {len(loi) - 12} lỗi nữa" if len(loi) > 12 else ""
                 raise ValueError("\n".join(loi[:12]) + them + "\n\nSửa lại dòng nhập. Nếu trùng với buổi Dự kiến cũ "
-                                 "không diễn ra thì hủy buổi đó ở tab Chia lịch trước.")
+                                 "không diễn ra thì đổi Trạng thái buổi đó thành Hủy ở sheet BUỔI HỌC của file nhập.")
             self.luu_lich()
         except Exception:
             # chưa ghi được (vd file đang mở trong Excel): trả lịch về như trước khi nhập
@@ -186,7 +186,7 @@ class Phien:
             thieu = [(can - co, h) for h, lp, co, can in self.thieu(luc) if lp.ma == l.ma]
             if thieu:
                 chu.append(f"Lớp {l.ma}: {len(thieu)} người còn thiếu, nhiều nhất {max(t for t, _ in thieu):g} giờ. "
-                           "Vào tab Chia lịch, bấm Xếp lịch để xếp buổi học bù từ hôm nay trở đi.")
+                           "Lớp học bù xong thì nhập thêm buổi đó.")
         return chu
 
     def them_buoi(self, lop, ngay, tu, den, giang_vien):
@@ -231,10 +231,11 @@ class Phien:
 
     def luu_thong_tin(self, cong_ty, so_qd, lop):
         """cong_ty: {khóa O_CONG_TY: giá trị}; so_qd: {nđ: (số, ngày)};
-        lop: {mã: (ngày học dạng chữ, ngày ký, [giảng viên], đối tượng SCC, mẫu SCC)}."""
+        lop: {mã: (ngày học dạng chữ, ngày ký, [giảng viên], đối tượng SCC, mẫu SCC[, loại huấn luyện[, nội dung]])}."""
         def sua(so, sheet):
             ct, lh = sheet("cong ty"), sheet("lop hoc")
             for k, v in cong_ty.items():
+                v = chu_cong_ty(v) if k == "cong_ty" else v
                 ct.ghi(O_CONG_TY[k], "B", v, ct.kieu(O_CONG_TY[k], "B"))
             for nd, (stt, ngay) in so_qd.items():
                 r1, r2 = O_QD[nd]
@@ -244,7 +245,10 @@ class Phien:
                 ma = chuan(lh.gia_tri(r, "A")).upper()
                 if ma not in lop:
                     continue
-                chu, ky, gv, dt, mau = lop[ma]
+                chu, ky, gv, dt, mau, *them = lop[ma]
+                for c, g in zip("MC", them):          # loại huấn luyện, nội dung nhóm 3
+                    if g:
+                        lh.ghi(r, c, g, lh.kieu(r, c))
                 if chu is not None:
                     lh.ghi(r, "D", None, lh.kieu(r, "D"))
                     lh.ghi(r, "E", None, lh.kieu(r, "E"))
@@ -277,15 +281,18 @@ class Phien:
                 kq.append((f"{nd} {nhom or ''}".strip(), f"không đọc được: {e}"))
         return kq
 
-    def da_co_qd(self, nd):
+    def da_co_qd(self, nd, thu_muc=None):
         """File quyết định của bộ này đã có: tạo nữa nghĩa là tạo lại."""
-        return nd in self.bo.so_qd and all(self.bo.so_qd[nd]) and os.path.exists(duong_dan_qd(self.goc, self.bo, nd))
+        return nd in self.bo.so_qd and all(self.bo.so_qd[nd]) and os.path.exists(
+            duong_dan_qd(self.goc, self.bo, nd, thu_muc))
 
-    def xem_truoc(self, nd, so_bat_dau=None, file_the_=None):
-        kh = chuan_bi(self.goc, self.bo, nd, self.cfg, so_bat_dau, file_the_, tao_lai=self.da_co_qd(nd))
+    def xem_truoc(self, nd, so_bat_dau=None, file_the_=None, file_so=None, thu_muc=None):
+        kh = chuan_bi(self.goc, self.bo, nd, dict(self.cfg, chon_so=file_so), so_bat_dau, file_the_,
+                      tao_lai=self.da_co_qd(nd, thu_muc))
         return kh.muc, kh.canh_bao
 
-    def tao(self, nd, thu_muc_ket_qua, so_bat_dau=None, file_the_=None, can_cu=None, tao_lai=False):
+    def tao(self, nd, thu_muc_luu, so_bat_dau=None, file_the_=None, can_cu=None, tao_lai=False,
+            file_so=None):
         ok, ds = self.kiem_tra()
         if not ok:
             raise ValueError("Còn lỗi chưa sửa:\n" + "\n".join(str(x) for x in ds if x.muc == "loi")[:1500])
@@ -295,8 +302,8 @@ class Phien:
             l.giang_vien = list(dict.fromkeys(b.giang_vien for b in self.bo.buoi
                                               if l.ma in b.lop and b.trang_thai == "Đã học" and b.giang_vien))
         try:
-            kq = tao_ho_so(self.goc, self.bo, nd, self.cfg, thu_muc_ket_qua, so_bat_dau, file_the_, can_cu,
-                           tao_lai)
+            kq = tao_ho_so(self.goc, self.bo, nd, self.cfg, thu_muc_luu, so_bat_dau, file_the_, can_cu,
+                           tao_lai, file_so)
             self._ghi_lich_su(nd, kq)
         finally:
             for l in muon:
@@ -338,10 +345,10 @@ def _viet_json(p, d):
     os.replace(p + ".tmp", p)
 
 
-def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty=""):
+def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty="", bo=None):
     """Từ danh sách khách điền, tạo file nhập nội bộ điền sẵn học viên và lớp."""
     from .mau_nhap import noi_bo, NOI_DUNG
-    bo = doc_file(nguon, cong_ty)
+    bo = bo or doc_file(nguon, cong_ty)
     nd = list(dict.fromkeys(list(noi_dung or NOI_DUNG) + [l.noi_dung for l in bo.lop if l.noi_dung]))
     wb = noi_bo(nd, list(giang_vien))
     ct, lh, hv = wb["CÔNG TY"], wb["LỚP HỌC"], wb["HỌC VIÊN"]
@@ -355,11 +362,10 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty=""):
     for r, h in enumerate(bo.hoc_vien, 6):
         if len(h.lop) > 6:
             raise ValueError(f"{h.ho_ten} học quá 6 lớp.")
-        for c, v in ((2, h.ho_ten), (3, h.gioi_tinh), (4, h.ngay_sinh), (5, h.cccd or None), (6, h.quoc_tich),
+        for c, v in ((2, h.ho_ten), (3, h.gioi_tinh), (4, chu_ngay_sinh(h.ngay_sinh) or None), (5, h.cccd or None), (6, h.quoc_tich),
                      (7, h.chuc_vu), (8, h.don_vi), (9, h.msnv), (18, h.bac_dien or None), (19, h.vi_tri or None)):
             hv.cell(r, c, v)
-        if isinstance(h.ngay_sinh, int):
-            hv.cell(r, 4).number_format = "0"
+        hv.cell(r, 4).number_format = "@"
         for i, ma in enumerate(h.lop):
             hv.cell(r, 10 + i, ma)
     if os.path.exists(dich):

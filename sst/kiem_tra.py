@@ -66,3 +66,29 @@ def kiem_tra_du_lieu(bo):
                 bo.bao("loi", f"{h.ho_ten} bị trùng với dòng {k.dong}.", *o, "Gộp về một dòng")
         da_gap.append(h)
     return bo
+
+
+def tim_trung(bo):
+    """Học viên nghi trùng trong danh sách: [(lý do, chắc chắn?, [học viên])]. Chỉ báo, không tự gộp hay xóa."""
+    def nhom(khoa_cua):
+        kq = {}
+        for h in bo.hoc_vien:
+            k = khoa_cua(h)
+            if k:
+                kq.setdefault(k, []).append(h)
+        return [ds for ds in kq.values() if len(ds) > 1]
+
+    ra = []
+    ra += [("Cùng số CCCD", True, ds) for ds in nhom(lambda h: h.cccd)]
+    ra += [("Cùng họ tên và ngày sinh", True, ds)
+           for ds in nhom(lambda h: h.ngay_sinh and (khoa(h.ho_ten), h.ngay_sinh))]
+    ra += [("Cùng MSNV", True, ds) for ds in nhom(lambda h: khoa(h.msnv))]
+    ra += [("Cùng họ tên, khác hoặc thiếu ngày sinh", False, ds) for ds in nhom(lambda h: khoa(h.ho_ten))]
+    # cùng một cặp người chỉ báo lý do mạnh nhất
+    gap, kq = set(), []
+    for ly_do, chac, ds in ra:
+        cap = {(id(a), id(b)) for i, a in enumerate(ds) for b in ds[i + 1:]}
+        if cap - gap:
+            kq.append((ly_do, chac, ds))
+        gap |= cap
+    return kq

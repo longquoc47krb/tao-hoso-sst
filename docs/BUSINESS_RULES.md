@@ -10,7 +10,7 @@ Các con số trong `cau_hinh.mau.json` chưa được kiểm tra với văn b�
 | 1 | 16 | 2 | Giấy chứng nhận |
 | 2 | 48 | 2 | Giấy chứng nhận |
 | 3 | 24 | 2 | Thẻ an toàn |
-| 4 | 16 | 1 | Ghi sổ theo dõi, không tự cấp số |
+| 4 | 16 | 1 | Điền thẳng vào sổ trong file quyết định; không cấp số, không ghi file nào khác **[chốt]** |
 | 5 | 16 | 2 | Giấy chứng nhận |
 | 6 | 4 | 2 | Giấy chứng nhận |
 
@@ -61,3 +61,17 @@ Chỉ cấp khi: buổi học đã xác nhận, đủ thời lượng từng n�
 ## Sửa hồ sơ đã lập
 
 Giữ số cũ, sao lưu rồi ghi đè. **[chốt, code]** Số đã hủy không dùng lại. Số bị khuyết không tự lấp.
+
+## Cách ghi dữ liệu (chốt 27/12/2026)
+
+- Tên công ty luôn viết hoa.
+- Ngày sinh luôn ghi dạng chữ: đủ ngày thì dd/mm/yyyy, chỉ có năm thì giữ năm.
+- Nội dung nhóm 3 chọn trong danh sách hoặc nhập tay.
+- Họ tên viết hoa chữ cái đầu mỗi từ.
+- Ghi thêm đợt mới vào file theo dõi chứng nhận hoặc file thẻ: chừa một hàng trống tô đen ngăn với dữ liệu cũ. Thẻ nhóm 3 nhiều nội dung: học viên cùng nội dung nằm liền nhau, số liền nhau, giữa hai nội dung có một hàng trống tô xám. Tạo lại hồ sơ cũ thì không thêm hàng.
+- Ngày quyết định: app đề xuất một ngày chung cho mọi loại hồ sơ của công ty trong file, là hôm sau ngày học cuối cùng của tất cả các lớp; gặp Chủ nhật hoặc ngày lễ thì lấy ngày làm việc kế tiếp. Sửa tay được, nhưng không nhận Chủ nhật, ngày lễ. **[chốt 27/12/2026]**
+- Số quyết định: mỗi loại hồ sơ một dãy, đếm lại từ 1 mỗi tháng. App quét tên file `QĐ <số>-<tháng>` trong thư mục loại hồ sơ đó và đề xuất số nối tiếp của tháng; không lấp số khuyết. Số cách dãy hơn 10 (ví dụ 59 rồi 100) coi là số đứng riêng, app bỏ qua và báo ra. Sửa tay được. **[chốt 27/12/2026]**
+- Kiểm tra trùng học viên: chỉ báo, không tự gộp.
+- File thẻ (nhóm 3, điện): app nhận dạng theo tên công ty và hiện ra; chọn tay được. Có file tên gần giống thì người dùng phải chọn, hoặc xác nhận tạo file mới.
+- Xuất hồ sơ: chỉ sổ theo dõi (file quyết định, một bản còn VLOOKUP); cập nhật file theo dõi chứng nhận và file thẻ của công ty tại chỗ. Mặc định lưu vào thư mục tháng, người dùng chọn được thư mục khác cho từng loại hồ sơ. Cột số dùng để tra VLOOKUP trong sổ được ẩn. Không xuất file in thẻ, file in chứng nhận riêng. **[chốt 27/12/2026]**
+- Thẻ nhóm 3 có ba sheet `IN 1 dòng`, `IN 2 dòng`, `IN 3 dòng` ngay trong file `THE AT <công ty>`; file đã có thì thêm vào, giữ sheet in cũ; theo số dòng của nội dung huấn luyện, đều có hàng MSNV (để trống thì dồn dòng). MSNV nằm ở cột P của file thẻ; cột L là người phụ trách.

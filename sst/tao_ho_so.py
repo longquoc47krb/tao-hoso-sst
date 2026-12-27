@@ -1,21 +1,22 @@
 """Tạo hồ sơ một nghị định: ghi dữ liệu trước, file quyết định sau (mục 4)."""
 import os
-import re
 from .an_toan import ghi_nhieu_file, dang_mo
-from .file_in import file_in_chung_nhan, file_in_the
 from .ghi_du_lieu import file_theo_doi, chuan_bi, thuc_hien, file_the, la_so_chung
 from .quyet_dinh import dung_quyet_dinh, duong_dan_qd, canh_bao_trung_so, file_mau
+from .trang_the import BIA, goi_y_trang
 from .xlsx_va import So
 
 
-def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file_the=None,
-              chon_can_cu_scc=None, tao_lai=False):
-    """Trả {'da_ghi': [...], 'canh_bao': [...], 'muc': [...]}. Lỗi trước khi ghi thì chưa file nào đổi.
+def tao_ho_so(goc, bo, nd, cfg, thu_muc_luu=None, so_bat_dau=None, chon_file_the=None,
+              chon_can_cu_scc=None, tao_lai=False, chon_so=None):
+    """Cập nhật file theo dõi chứng nhận, file thẻ của công ty; xuất sổ theo dõi vào thu_muc_luu
+    (để trống: thư mục tháng). Trả {'da_ghi', 'canh_bao', 'muc'}.
+    Lỗi trước khi ghi thì chưa file nào đổi.
     tao_lai: cho ghi đè quyết định đã có (bản cũ vào SAO LUU APP), sửa các dòng sổ và giữ số cũ."""
     if nd not in bo.so_qd:
         raise ValueError(f"Chưa có số và ngày quyết định cho loại hồ sơ {nd}.")
-    cfg = dict(cfg, chon_can_cu_scc=chon_can_cu_scc)
-    dich = duong_dan_qd(goc, bo, nd)
+    cfg = dict(cfg, chon_can_cu_scc=chon_can_cu_scc, chon_so=chon_so)
+    dich = duong_dan_qd(goc, bo, nd, thu_muc_luu)
     qd_cu = None
     if os.path.exists(dich):
         if not tao_lai:
@@ -32,7 +33,7 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file
         the = next((v[0] for v in kh.viec if os.path.basename(os.path.dirname(v[0])).startswith(("THE AT", "TH ATD"))),
                    None) or file_the(goc, nd, bo.cong_ty, chon_file_the)[0]
     # dựng thử trước khi ghi để lỗi mẫu không làm dở dang
-    dich, noi_dung = dung_quyet_dinh(goc, bo, nd, kh.muc, cfg, the)
+    dich, noi_dung = dung_quyet_dinh(goc, bo, nd, kh.muc, cfg, the, thu_muc=thu_muc_luu)
     if dang_mo(dich):
         raise RuntimeError(f"{os.path.basename(dich)} đang mở.")
     thuc_hien(kh)
@@ -40,35 +41,18 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file
     if qd_cu:
         canh_bao.append("Đã tạo lại hồ sơ. Bản cũ nằm trong thư mục SAO LUU APP cạnh từng file.")
     da_ghi = [v[0] for v in kh.viec] + [dich]
-    in_ds = []
-    if thu_muc_ket_qua:
-        os.makedirs(thu_muc_ket_qua, exist_ok=True)
-        _, ban_sao = dung_quyet_dinh(goc, bo, nd, kh.muc, cfg, the, chi_gia_tri=True)
-        p = os.path.join(thu_muc_ket_qua, os.path.basename(dich))
-        goc_ten, i = os.path.splitext(p)[0], 2
-        while os.path.exists(p):
-            p, i = f"{goc_ten} ({i}).xlsx", i + 1
-        with open(p, "wb") as f:
-            f.write(ban_sao)
-        da_ghi.append(p)
-        in_the = file_in_the(goc, bo, nd, kh.muc, cfg) if nd in ("44", "62") else None
-        if in_the:
-            ten, du_lieu_in = in_the
-            p_in = os.path.join(thu_muc_ket_qua, ten)
-            goc_in, i = os.path.splitext(p_in)[0], 2
-            while os.path.exists(p_in):
-                p_in, i = f"{goc_in} ({i}).xlsx", i + 1
-            with open(p_in, "wb") as f:
-                f.write(du_lieu_in)
-            in_ds.append(p_in)
-        for p_in, du_lieu_in in _chung_nhan(goc, bo, nd, kh.muc, cfg, canh_bao):
-            p_in = os.path.join(thu_muc_ket_qua, p_in)
-            goc_in, i = os.path.splitext(p_in)[0], 2
-            while os.path.exists(p_in):
-                p_in, i = f"{goc_in} ({i}).xlsx", i + 1
-            with open(p_in, "wb") as f:
-                f.write(du_lieu_in)
-            in_ds.append(p_in)
+    the44 = [m for m in kh.muc if m.loai == "the44"]
+    if the44:
+        trang, qua = goi_y_trang([f"Nhóm 3 - {m.lop.noi_dung}" for m in the44])
+        if not any("khác mẫu" in c for c in kh.canh_bao):
+            canh_bao.append(f"In thẻ nhóm 3 từ {os.path.basename(the)}: mặt trước sheet '{BIA}', mặt sau sheet '{trang}'.")
+        canh_bao += [f"Nội dung dài quá 3 dòng, in thẻ sẽ mất chữ, hãy rút gọn: {nd_}" for nd_ in qua]
+        if len(the44) > 9:
+            canh_bao.append(f"Mỗi trang in 9 thẻ: in xong thì sửa ô F7 của sheet '{BIA}' thành số tiếp theo.")
+    for n in sorted({m.lop.nhom for m in kh.muc if m.loai == "cn44"}):
+        if la_so_chung(file_theo_doi(goc, nd, n, chon_so)):
+            so_cn = ", ".join(str(m.so) for m in kh.muc if m.loai == "cn44" and m.lop.nhom == n)
+            canh_bao.append(f"Chứng nhận N{n}: in từ sheet 'In' của file theo dõi (ô E32 chọn N{n}, ô E33 gõ số {so_cn}).")
     if nd == "SCC" and any(max(m.ngay).isoformat() >= "2027-01-15" for m in kh.muc):
         canh_bao.append("Sổ sơ cấp cứu dùng mẫu mới (Phụ lục VI): hãy đối chiếu với bản Thông tư 58 đã ký.")
         thieu = [m.hv.ho_ten for m in kh.muc if m.hv.gioi_tinh.strip().lower() not in ("nam", "nữ")]
@@ -77,26 +61,4 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_ket_qua=None, so_bat_dau=None, chon_file
     if nd == "SCC":
         canh_bao.append("Nhắc: người lao động đã có giấy chứng nhận ATVSLĐ được miễn học SCC (không áp dụng "
                         "cho lực lượng sơ cứu). App không tự loại tên.")
-    return {"da_ghi": da_ghi, "file_in": in_ds, "canh_bao": canh_bao + kh.canh_bao, "muc": kh.muc}
-
-
-def _chung_nhan(goc, bo, nd, muc, cfg, canh_bao):
-    cty = re.sub(r'[\\/:*?"<>|]', " ", bo.cong_ty).strip()
-    nhom = {}
-    for m in muc:
-        if m.loai in ("cn44", "cn25", "scc"):
-            nhom.setdefault(m.lop.nhom if m.loai == "cn44" else 0, []).append(m)
-    for n, ds in sorted(nhom.items()):
-        ten = {"44": f"N{n}", "25": "NĐ25", "SCC": "SCC"}[nd]
-        so_theo_doi = file_theo_doi(goc, nd, n)
-        if la_so_chung(so_theo_doi):
-            canh_bao.append(f"Chứng nhận {ten}: in từ sheet 'In' của sổ (ô E32 chọn N{n}, ô E33 gõ số "
-                            f"{', '.join(str(m.so) for m in ds)}).")
-            continue
-        kq = file_in_chung_nhan(so_theo_doi, ds, bo, cfg)
-        if not kq:
-            canh_bao.append(f"Chưa tạo được file in chứng nhận {ten}: file theo dõi không có sheet in phù hợp.")
-            continue
-        if kq[1]:
-            canh_bao.append(f"Chứng nhận {ten}: còn {kq[1]} người chưa có số CCCD (ô tô vàng trong file in).")
-        yield f"CHUNG NHAN {ten} - {cty}.xlsx", kq[0]
+    return {"da_ghi": da_ghi, "canh_bao": canh_bao + kh.canh_bao, "muc": kh.muc}

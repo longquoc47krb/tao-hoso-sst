@@ -14,6 +14,10 @@
 
 Trước bước "Xác nhận" không file gốc nào bị đổi và số hiển thị chỉ là dự kiến.
 
+## Bảng xác nhận sheet (đã có trong app)
+
+Một file danh sách có thể gộp nhiều loại hồ sơ. Sau khi chọn file, app hiện mỗi sheet một dòng: số người, cách chia (cả sheet một nhóm, theo cột, ma trận, không lấy) và nhóm. App chỉ điền sẵn khi file ghi rõ. Sheet có người mà chưa chọn nhóm thì chặn. Người có ở nhiều sheet được gộp thành một học viên nhiều lớp. Cách chia được nhớ theo mẫu file (`mau_danh_sach.json` cạnh `lich_su.json`). Danh sách một sheet có cột "Nội dung huấn luyện" vẫn đọc thẳng. File gốc không bị sửa, file nhập đã có không bị ghi đè.
+
 ## Trạng thái hồ sơ
 
 ```mermaid
@@ -47,3 +51,7 @@ Lỗi ở bước 6–7: khôi phục tất cả. App bị tắt giữa chừng:
 ## Idempotency
 
 Một đăng ký (người, công ty, ngày học, nội dung) đã có trong sổ thì không thêm dòng, không cấp số mới. So ngày theo giá trị, không theo cách viết. Hồ sơ đã tồn tại: cho mở hoặc sửa.
+
+Giảng viên (tối đa 3 mỗi lớp), nội dung nhóm 3, người phụ trách: ô gõ có gợi ý không cần dấu. Mục người dùng bổ sung nằm trong `danh_muc.json` cạnh `lich_su.json` trên máy, không nằm trong repo.
+
+Tên công ty: lấy theo nhãn 'Tên công ty', 'Đơn vị'…; không có thì theo cột Đơn vị/Công ty, dòng tiêu đề, tên file và báo để kiểm tra. Có nhiều tên khác nhau thì để trống. Bỏ qua tên đơn vị huấn luyện.

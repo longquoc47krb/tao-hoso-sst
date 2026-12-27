@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import openpyxl
 from test_ghi import du_lieu, CFG, MAU
 from sst.co_ban import LopHoc, HocVien
+from sst.quyet_dinh import dung_quyet_dinh
 from sst.tao_ho_so import tao_ho_so
 from datetime import date
 
@@ -32,18 +33,31 @@ class QuyetDinh(unittest.TestCase):
 
     def tao(self, nd, bo=None, **kw):
         kq = tao_ho_so(self.goc, bo or du_lieu(), nd, CFG, os.path.join(self.tam, "kq"), **kw)
-        p, ban_sao = kq["da_ghi"][-2], kq["da_ghi"][-1]
+        p, ban_sao = kq["da_ghi"][-1], os.path.join(self.tam, "gia_tri.xlsx")
+        self.assertEqual(os.path.dirname(p), os.path.join(self.tam, "kq"))
+        the = next((x for x in kq["da_ghi"] if "THE AT" in os.path.basename(x)), None)
+        with open(ban_sao, "wb") as f:
+            f.write(dung_quyet_dinh(self.goc, bo or du_lieu(), nd, kq["muc"],
+                                    dict(CFG, chon_can_cu_scc=kw.get("chon_can_cu_scc")), the, chi_gia_tri=True)[1])
         for f in (p, ban_sao):
             s = chu(f)
             for ten in CTY_MAU:
                 self.assertNotIn(ten.lower(), s.lower(), f"còn dữ liệu mẫu trong {os.path.basename(f)}")
             self.assertNotRegex(s, r"file:///|My%20Drive|sheetDataSet")
+            self.assertNotRegex(s, r"</rPr><t[^>]*(/>|></t>)", "đoạn chữ rỗng: Excel không mở được file")
         self.assertNotIn("externalLink", " ".join(zipfile.ZipFile(ban_sao).namelist()))
         wb = openpyxl.load_workbook(p)
         lk = [l.file_link.Target for l in wb._external_links]
         for t in lk:                                            # liên kết tương đối, trỏ đúng file trong bản sao
             from urllib.parse import unquote
             self.assertTrue(os.path.exists(os.path.normpath(os.path.join(os.path.dirname(p), unquote(t)))), t)
+        for ws in wb:                                           # cột số để tra VLOOKUP phải ẩn, cột tên vẫn hiện
+            khoa_ = {m for r in ws.iter_rows() for c in r if isinstance(c.value, str)
+                     for m in re.findall(r"VLOOKUP\(([A-Z]+)\d", c.value)}
+            for k in khoa_:
+                self.assertTrue(ws.column_dimensions[k].hidden, f"{ws.title}: cột {k}")
+                self.assertFalse(ws.column_dimensions[chr(ord(k) - 1)].hidden)
+                self.assertFalse(ws.column_dimensions[chr(ord(k) + 1)].hidden)
         return p, wb, openpyxl.load_workbook(ban_sao)
 
     def test_44(self):
@@ -101,22 +115,33 @@ class QuyetDinh(unittest.TestCase):
     def test_khong_ghi_de(self):
         self.tao("25")
         with self.assertRaises(FileExistsError):
-            tao_ho_so(self.goc, du_lieu(), "25", CFG)
+            tao_ho_so(self.goc, du_lieu(), "25", CFG, os.path.join(self.tam, "kq"))
 
-    def test_tao_lai_giu_so(self):
-        for nd in ("44", "25", "62", "SCC"):
-            lan1 = tao_ho_so(self.goc, du_lieu(), nd, CFG)
-            sua = du_lieu()
-            sua.hoc_vien[0].ho_ten = "Người Thử Sửa"                  # sửa tên
-            lan2 = tao_ho_so(self.goc, sua, nd, CFG, tao_lai=True)
-            self.assertEqual([m.so for m in lan2["muc"]], [m.so for m in lan1["muc"]], nd)
-            qd = lan2["da_ghi"][-1]
-            luu = os.listdir(os.path.join(os.path.dirname(qd), "SAO LUU APP"))
-            self.assertTrue(any(f.startswith(os.path.splitext(os.path.basename(qd))[0]) for f in luu), nd)
-            so = lan2["da_ghi"][0]
-            ten = o(openpyxl.load_workbook(so, data_only=True)[
-                "Thong tin cap the" if nd == "62" or "THE AT" in so else "Thong tin cap chung Nhan"])
-            self.assertIn("Người Thử Sửa", ten, nd)
+    def _tao_lai_giu_so(self, nd):
+        lan1 = tao_ho_so(self.goc, du_lieu(), nd, CFG)
+        sua = du_lieu()
+        sua.hoc_vien[0].ho_ten = "Người Thử Sửa"                  # sửa tên
+        lan2 = tao_ho_so(self.goc, sua, nd, CFG, tao_lai=True)
+        self.assertEqual([m.so for m in lan2["muc"]], [m.so for m in lan1["muc"]], nd)
+        qd = lan2["da_ghi"][-1]
+        luu = os.listdir(os.path.join(os.path.dirname(qd), "SAO LUU APP"))
+        self.assertTrue(any(f.startswith(os.path.splitext(os.path.basename(qd))[0]) for f in luu), nd)
+        so = lan2["da_ghi"][0]
+        ten = o(openpyxl.load_workbook(so, data_only=True)[
+            "Thong tin cap the" if nd == "62" or "THE AT" in so else "Thong tin cap chung Nhan"])
+        self.assertIn("Người Thử Sửa", ten, nd)
+
+    def test_tao_lai_giu_so_44(self):
+        self._tao_lai_giu_so("44")
+
+    def test_tao_lai_giu_so_25(self):
+        self._tao_lai_giu_so("25")
+
+    def test_tao_lai_giu_so_62(self):
+        self._tao_lai_giu_so("62")
+
+    def test_tao_lai_giu_so_scc(self):
+        self._tao_lai_giu_so("SCC")
 
     def test_tao_lai_khong_de_nguoi_khac(self):
         lan1 = tao_ho_so(self.goc, du_lieu(), "25", CFG)

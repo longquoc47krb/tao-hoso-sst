@@ -29,6 +29,15 @@ def so_cot(chu):
     return n
 
 
+def _duong_lien_ket(p):
+    """Đường dẫn liên kết ngoài theo cách Excel ghi: chỉ mã hóa ký tự ASCII đặc biệt, chữ có dấu để nguyên.
+    Mã hóa cả chữ có dấu (%C3%94...) thì Excel đọc nguyên văn thành tên file và không tìm thấy."""
+    if re.match(r"[A-Za-z]:|//", p):              # khác ổ đĩa: Excel cần đường dẫn đầy đủ
+        o, con = ("file:///" + p[:2], p[2:]) if p[1] == ":" else ("file:", p)
+        return o + _duong_lien_ket(con).replace("/", "\\")
+    return "".join(c if ord(c) > 127 else quote(c, safe="/.()-_,!'") for c in p)
+
+
 class So:
     def __init__(self, du_lieu):
         self.z = zipfile.ZipFile(io.BytesIO(du_lieu))
@@ -164,7 +173,7 @@ class So:
             self.sua[phan] = goc
             lk = etree.Element(f"{{{self.PR}}}Relationships", nsmap={None: self.PR})
             etree.SubElement(lk, f"{{{self.PR}}}Relationship", Id="rId1", TargetMode="External",
-                             Target=quote(dich, safe="/.()-_,!'"), Type=R + "/externalLinkPath")
+                             Target=_duong_lien_ket(dich), Type=R + "/externalLinkPath")
             self.sua[f"xl/externalLinks/_rels/appLink{i}.xml.rels"] = lk
             # file gốc có thể đã chứa appLink do app ghi trước đó: phần mới không được coi là phần cần bỏ
             self.bo.difference_update((phan, f"xl/externalLinks/_rels/appLink{i}.xml.rels"))
@@ -173,7 +182,7 @@ class So:
                              Type=R + "/externalLink")
             etree.SubElement(er, q("externalReference")).set(f"{{{R}}}id", f"rIdLk{i}")
 
-    def kieu_moi(self, goc, dinh_dang=None, xuong_dong=False, nen=None):
+    def kieu_moi(self, goc, dinh_dang=None, xuong_dong=False, nen=None, co_chu=False):
         """Nhân một style, đổi định dạng số hoặc bật tự xuống dòng; trả chỉ số style mới."""
         st = self.cay("xl/styles.xml")
         xfs = st.find(q("cellXfs"))
@@ -198,6 +207,14 @@ class So:
             al.set("wrapText", "1")
             al.set("horizontal", "center")
             al.set("vertical", "center")
+            xf.set("applyAlignment", "1")
+        if co_chu:                         # thu nhỏ chữ cho vừa ô
+            al = xf.find(q("alignment"))
+            if al is None:
+                al = etree.Element(q("alignment"))
+                xf.insert(0, al)
+            al.attrib.pop("wrapText", None)
+            al.set("shrinkToFit", "1")
             xf.set("applyAlignment", "1")
         if nen:
             fills = st.find(q("fills"))
@@ -385,6 +402,10 @@ class Sheet:
             t.text = truoc + ("" if da_chen else moi) + sau
             t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             da_chen = True
+        for t in doan:                  # Excel không mở được file có đoạn định dạng rỗng
+            r_ = t.getparent()
+            if not t.text and r_.tag == q("r"):
+                r_.getparent().remove(r_)
         return True
 
     def chu(self, r, cot):
@@ -486,6 +507,33 @@ class Sheet:
             ps.set("fitToHeight", "0")
             ps.attrib.pop("scale", None)
 
+    def an_cot(self, cot):
+        """Ẩn một cột, giữ dữ liệu và công thức; tách dải <col> chung với cột bên cạnh."""
+        n = so_cot(cot)
+        cols = self.goc.find(q("cols"))
+        if cols is None:
+            cols = etree.Element(q("cols"))
+            self.data.addprevious(cols)
+        for c in list(cols):
+            a, b = int(c.get("min")), int(c.get("max"))
+            if a <= n <= b:
+                for x, y in ((a, n - 1), (n, n), (n + 1, b)):
+                    if x <= y:
+                        m = copy.deepcopy(c)
+                        m.set("min", str(x))
+                        m.set("max", str(y))
+                        if x == n:
+                            m.set("hidden", "1")
+                        c.addprevious(m)
+                cols.remove(c)
+                return
+        moi = etree.Element(q("col"), min=str(n), max=str(n), width="5", hidden="1", customWidth="1")
+        sau = next((c for c in cols if int(c.get("min")) > n), None)
+        if sau is None:
+            cols.append(moi)
+        else:
+            sau.addprevious(moi)
+
     def __init__(self, so, phan):
         self.so = so
         self.goc = so.cay(phan)
@@ -535,6 +583,14 @@ class Sheet:
     def kieu(self, r, cot):
         c = self._o(r).get(cot)
         return None if c is None else c.get("s")
+
+    def dat_kieu(self, r, cot, kieu):
+        """Chỉ đổi định dạng ô, giữ nguyên nội dung."""
+        c = self._o(r).get(cot)
+        if c is None:
+            self.ghi(r, cot, None, kieu)
+        else:
+            c.set("s", kieu)
 
     def ghi(self, r, cot, gia_tri=None, kieu=None, cong_thuc=None):
         """Ghi một ô. kieu: chỉ số style lấy từ ô mẫu. cong_thuc: không có dấu '='."""

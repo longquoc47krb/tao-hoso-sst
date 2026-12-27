@@ -2,16 +2,17 @@
 import difflib
 import os
 import re
+import zipfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from .an_toan import ghi_nhieu_file
 from .cap_so import so_ke_tiep, dang_ghi
-from .co_ban import chuan, doc_cac_ngay, doc_ngay_sinh, khoa
+from .co_ban import chuan, chu_ngay_sinh, ct_ngay_sinh, doc_cac_ngay, doc_ngay_sinh, khoa
+from .trang_the import COT_MSNV, TRANG_THE, can_trang_in, dung_trang_in
 from .xlsx_va import So
 
 TRANG_TINH = "Thong tin cap chung Nhan"
-TRANG_THE = "Thong tin cap the"
 THU_MUC = {"44": "HO SO HUAN LUYEN", "25": "HO SO NĐ25", "62": "HO SO DIEN NĐ62", "SCC": "HO SO SO CAP CUU"}
 
 
@@ -107,6 +108,18 @@ def _tim(thu_muc, mau):
             if not f.startswith("~$") and re.fullmatch(mau, khoa(f))]
 
 
+def tim_goc(d):
+    """Thư mục HO SO HUAN LUYEN ứng với thư mục người dùng chọn: chính nó, nằm trong nó (chọn thư mục năm),
+    hoặc chứa nó (chọn nhầm thư mục tháng, THE AT). None nếu không thấy."""
+    d = os.path.normpath(d) if d else ""
+    if not os.path.isdir(d):
+        return None
+    dung = lambda x: khoa(os.path.basename(x)) == "ho so huan luyen" or bool(_tim(x, r"the at \d{4}"))
+    trong = [x for x in _tim(d, "ho so huan luyen") if os.path.isdir(x)]
+    cha = os.path.dirname(d)
+    return next((x for x in [d] + trong + [cha] if dung(x)), None)
+
+
 def thu_muc_nghi_dinh(goc, nd):
     """goc: thư mục HO SO HUAN LUYEN; các thư mục khác nằm cạnh nó."""
     if nd == "44":
@@ -121,9 +134,18 @@ def thu_muc_nghi_dinh(goc, nd):
 NHOM_SO_CHUNG = (1, 2, 5, 6)
 
 
-def la_so_chung(p):
-    """Sổ một file cho nhóm 1, 2, 5, 6 (từ 2027), mỗi nhóm một sheet."""
+def _ten_so_chung(p):
+    """Tên chuẩn của sổ chung, dùng khi app tự tìm."""
     return bool(re.fullmatch(r"theo doi cap chung nhan \d{4} - nhom 1 2 5 6\.xlsx", khoa(os.path.basename(p))))
+
+
+def la_so_chung(p):
+    """Sổ một file cho nhóm 1, 2, 5, 6 (từ 2027), mỗi nhóm một sheet. Nhận theo tên sheet."""
+    try:
+        with zipfile.ZipFile(p) as z:
+            return b'name="Theo doi N1"' in z.read("xl/workbook.xml")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
 
 
 def trang_theo_doi(p, nhom=0):
@@ -136,18 +158,54 @@ def vi_tri(loai, p):
     return (6 if loai == "cn44" and la_so_chung(p) else dau), cot_nam
 
 
-def file_theo_doi(goc, nd, nhom=0):
+def _so_da_chon(chon, nd, nhom):
+    """File người dùng chọn hợp với nhóm này. Không tự quay về tìm file khác."""
+    for p in chon:
+        if nd != "44":
+            return p
+        if la_so_chung(p):
+            if nhom in NHOM_SO_CHUNG:
+                return p
+            continue
+        ten = re.search(r"nhom (\d)", khoa(os.path.basename(p)))
+        if (ten and int(ten[1]) == nhom) or (not ten and len(chon) == 1):
+            return p
+    raise ValueError(f"File theo dõi đã chọn không có chỗ cho nhóm {nhom or nd}. Chọn thêm file, "
+                     "hoặc bỏ chọn để app tự tìm.")
+
+
+def file_theo_doi(goc, nd, nhom=0, chon=None):
+    """chon: danh sách file người dùng chỉ định cho loại hồ sơ này; trống thì tự tìm trong thư mục."""
+    if chon:
+        return _so_da_chon(chon, nd, nhom)
     mau = {"44": rf"theo doi cap chung nhan nhom {nhom}[ .].*xlsx", "25": r"theo doi cap chung nhan nd25.*xlsx",
            "SCC": r"theo doi cap chung nhan scc.*xlsx"}[nd]
     d = thu_muc_nghi_dinh(goc, nd)
     if nd == "44" and nhom in NHOM_SO_CHUNG:
-        chung = [p for p in _tim(d, r".*\.xlsx") if la_so_chung(p)]
+        chung = [p for p in _tim(d, r".*\.xlsx") if _ten_so_chung(p)]
         if len(chung) == 1:
             return chung[0]
     co = _tim(d, mau)
     if len(co) != 1:
         raise FileNotFoundError(f"Cần đúng một file theo dõi {nd} {nhom or ''} trong thư mục, thấy {len(co)}.")
     return co[0]
+
+
+THE_MOI = "<tạo file thẻ mới>"          # người dùng xác nhận công ty này chưa có file thẻ
+
+
+def nhan_dang_the(goc, nd, cong_ty):
+    """(trạng thái, file, các file chọn được). Trạng thái: 'co' đã có file đúng tên công ty; 'moi' chưa có, sẽ tạo;
+    'gan' chỉ có file tên gần giống, phải chọn. File gần giống đứng đầu danh sách."""
+    try:
+        p, mau = file_the(goc, nd, cong_ty)
+        tt, gan = "moi" if mau else "co", []
+    except CanChon as e:
+        p, tt, gan = None, "gan", e.ung_vien
+        mau = None
+    d = os.path.dirname(p or gan[0])
+    ds = [f for f in _tim(d, r"the at.*\.xlsx") if not re.search(r"\bmau\b", khoa(os.path.basename(f)))]
+    return tt, p, list(dict.fromkeys(gan + ds))
 
 
 def file_the(goc, nd, cong_ty, chon=None):
@@ -164,7 +222,10 @@ def file_the(goc, nd, cong_ty, chon=None):
         d, dau, mau = os.path.join(thu_muc_nghi_dinh(goc, "62"), "TH ATD"), "THE ATD NĐ62 ", r"the atd nd62 mau.*xlsx"
     moi = os.path.join(d, dau + re.sub(r'[\\/:*?"<>|]', " ", cong_ty).strip() + ".xlsx")
     goc_mau = _tim(d, mau)
-    if chon:
+    if chon and chon != THE_MOI:
+        if re.search(r"\bmau\b", khoa(os.path.basename(chon))):
+            raise ValueError(f"{os.path.basename(chon)} là file mẫu. Chọn file thẻ của công ty, hoặc bỏ chọn "
+                             "để app tự tạo từ mẫu.")
         return chon, None
     co = _tim(d, khoa(dau) + r".*\.xlsx")
     ten = lambda p: khoa(os.path.splitext(os.path.basename(p))[0])[len(khoa(dau)):].strip()
@@ -174,7 +235,7 @@ def file_the(goc, nd, cong_ty, chon=None):
     bo_chu = lambda s: re.sub(r"\b(cong ty|cty|tnhh|co phan|cp|mtv|mot thanh vien)\b|\W", "", s)
     gan = [p for p in co if p not in goc_mau and
            difflib.SequenceMatcher(None, bo_chu(ten(p)), bo_chu(khoa(cong_ty))).ratio() >= 0.8]
-    if gan:
+    if gan and chon != THE_MOI:
         raise CanChon(nd, gan)
     if not goc_mau:
         raise FileNotFoundError(f"Không thấy file mẫu thẻ trong {d}.")
@@ -196,6 +257,20 @@ TIEU_DE = {
 }
 # (dòng dữ liệu đầu tiên, cột chứa năm ký)
 VI_TRI = {"cn44": (5, "J"), "cn25": (5, "I"), "scc": (4, "J"), "the44": (16, "I"), "the62": (18, "F")}
+
+
+DEN, XAM = "FF000000", "FFBFBFBF"
+
+
+def _hang_phan_cach(so, sh, r, loai, chung, mau=DEN):
+    """Hàng trống tô màu: đen ngăn đợt mới với dữ liệu cũ, xám ngăn các nội dung thẻ nhóm 3."""
+    cuoi = "Q" if chung else {"cn44": "M", "cn25": "M", "scc": "O", "the44": COT_MSNV, "the62": "J"}[loai]
+    den = {}
+    for c in map(chr, range(ord("A"), ord(cuoi) + 1)):
+        goc = sh.kieu(r, c)
+        if goc not in den:
+            den[goc] = so.kieu_moi(goc, nen=mau)
+        sh.dat_kieu(r, c, den[goc])
 
 
 def _kiem_tieu_de(sh, loai, ten_file):
@@ -221,7 +296,7 @@ def _gia_tri(m, bo, cfg, nguoi_pt, chung=False):
     """{cột: giá trị} theo đúng bảng cột của từng loại. Không có CCCD thì không đụng ô CCCD."""
     h, l = m.hv, m.lop
     dai, ngan = ngay_dai(m.ngay), ngay_ngan(m.ngay)
-    sinh = h.ngay_sinh
+    sinh = chu_ngay_sinh(h.ngay_sinh)
     cc = {"F": h.cccd} if h.cccd else {}
     if m.loai == "cn44":
         han = cfg["nhom_44"][str(l.nhom)]["han_nam"]
@@ -341,14 +416,18 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
     for m in kh.muc:
         khoa_file = (m.loai, m.lop.nhom if m.loai == "cn44" else 0)
         nhom_file.setdefault(khoa_file, []).append(m)
+    the44 = []
     mo = {}                                                # đường dẫn -> (So, byte cũ hoặc None nếu file mới)
     for (loai, nhom), ds in sorted(nhom_file.items()):
         mau = None
+        if loai == "the44":                                # các lớp cùng nội dung nằm liền nhau, số liền nhau
+            thu_tu = list(dict.fromkeys(m.lop.noi_dung for m in ds))
+            ds.sort(key=lambda m: thu_tu.index(m.lop.noi_dung))
         if loai in ("the44", "the62"):
             p, mau = file_the(goc, nghi_dinh, bo.cong_ty, chon_file_the)
             trang = TRANG_THE
         else:
-            p, trang = file_theo_doi(goc, nghi_dinh, nhom), TRANG_TINH
+            p, trang = file_theo_doi(goc, nghi_dinh, nhom, cfg.get("chon_so")), TRANG_TINH
         if loai not in ("the44", "the62"):
             trang = trang_theo_doi(p, nhom)
         if p in mo:
@@ -407,16 +486,42 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
                 m.so = tiep
                 dung.add(tiep)
                 tiep += 1
+        cu_so = {s for _, s, _ in co_san}
+        trung = sorted(m.so for m in ds if not m.da_co and m.so in cu_so)
+        if trung:
+            kh.canh_bao.append(f"{ten_file}: số {', '.join(map(str, trung))} đã có ở dòng của năm khác. Công thức "
+                               "trong quyết định sẽ lấy dòng đầu tiên, hãy kiểm tra hoặc dùng file của đúng năm.")
         for m in ds:
             m.so_ghi = dang_ghi(m.so, loai, m.ky.year, m.lop.nhom)
         moi = [i for i, m in enumerate(ds) if not m.da_co]
         sua = sorted(dong_cua.items()) if tao_lai else []
         if not moi and not sua:
+            if loai == "the44" and can_trang_in(so, min(m.so for m in ds)):     # đủ người rồi, chỉ thiếu trang in
+                mo.setdefault(p, (so, None if mau else cu))
+                the44.append((so, ds, False, ten_file))
             continue
         mau_dong = cuoi if cuoi >= dau else dau
         kieu = {c: sh.kieu(mau_dong, c) for c in "ABCDEFGHIJKLMNOPQ"}
         dong_ghi = []
-        for i, r in sua + [(i, cuoi + 1 + k) for k, i in enumerate(moi)]:
+        # có dữ liệu cũ phía trên (không phải dòng của chính bộ này) thì chừa một hàng tô đen
+        bat_dau = cuoi + 1
+        if moi and cuoi >= dau and cuoi not in dong_cua.values():
+            _hang_phan_cach(so, sh, bat_dau, loai, chung)
+            bat_dau += 1
+            truoc = None
+        else:                                              # viết tiếp ngay dưới dòng của chính bộ này
+            truoc = _dang(sh.gia_tri(cuoi, "E")) if cuoi >= dau else None
+        dong_moi = []
+        for i in moi:
+            if loai == "the44":
+                nd_the = _dang(gia_tri[i]["E"])
+                if truoc not in (None, nd_the):
+                    _hang_phan_cach(so, sh, bat_dau, loai, chung, XAM)
+                    bat_dau += 1
+                truoc = nd_the
+            dong_moi.append((i, bat_dau))
+            bat_dau += 1
+        for i, r in sua + dong_moi:
             m, v = ds[i], gia_tri[i]
             v["A"] = m.so
             cu_co = i in dong_cua
@@ -431,12 +536,20 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
                 sh.ghi(r, c, gt, s_)
             if loai == "the44":
                 sh.ghi(r, "N", m.hv.ho_ten.title(), k_.get("N"), f"PROPER(B{r})")
-                sinh = m.hv.ngay_sinh
-                sh.ghi(r, "O", sinh if isinstance(sinh, int) else f"{sinh:%d/%m/%Y}", k_.get("O"),
-                       f'IF(LEN(C{r})=4,C{r},TEXT(C{r},"dd/mm/yyyy"))')
+                sh.ghi(r, "O", chu_ngay_sinh(m.hv.ngay_sinh), k_.get("O"), ct_ngay_sinh(f"C{r}"))
+                if m.hv.msnv or cu_co:
+                    if not sh.gia_tri(3, COT_MSNV):
+                        sh.ghi(3, COT_MSNV, "MSNV", sh.kieu(3, "L"))
+                    sh.ghi(r, COT_MSNV, str(m.hv.msnv or "") or None, k_.get("L"))
             dong_ghi.append((r, v))
         mo.setdefault(p, (so, None if mau else cu))
+        if loai == "the44":
+            the44.append((so, [ds[i] for i in moi] or ds, bool(mau), os.path.basename(p)))
         kh.ghi_chu.append((p, trang, dong_ghi))
+    for so, ds, la_moi, ten_file in the44:                 # in thẻ thẳng từ file này: đủ trang in 1, 2, 3 dòng
+        nhac = dung_trang_in(so, min(m.so for m in ds), la_moi)
+        if nhac:
+            kh.canh_bao.append(f"{ten_file}: {nhac}")
     kh.viec = [(p, so.luu(), cu) for p, (so, cu) in mo.items()]
     return kh
 

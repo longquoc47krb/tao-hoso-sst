@@ -39,10 +39,10 @@ def bang(ws, cot, so_dong, dong_vd=True):
     ws.freeze_panes = "C6" if dong_vd else "C5"
 
 
-def chon(ws, vung, nguon):
+def chon(ws, vung, nguon, go_tay=False):
     dv = DataValidation(type="list", allow_blank=True,
                         formula1=nguon if nguon.startswith("'") else f'"{nguon}"')
-    dv.showErrorMessage = True
+    dv.showErrorMessage = not go_tay      # go_tay: được nhập ngoài danh sách
     ws.add_data_validation(dv)
     dv.add(vung)
 
@@ -89,14 +89,14 @@ def noi_bo(noi_dung, gv, du_lieu=False):
     chon(lh, "N6:N40", "44,25,62,SCC")
     chon(lh, "O6:O40", "Người lao động,Lực lượng sơ cứu")
     chon(lh, "P6:P40", "Ban đầu,Ban đầu có nội dung huấn luyện,Nâng cao")
-    chon(lh, "C6:C40", "'DANH MỤC'!$A$5:$A$104")
+    chon(lh, "C6:C40", "'DANH MỤC'!$A$5:$A$104", go_tay=True)
     for c in "HIJ":
         chon(lh, f"{c}6:{c}40", "'DANH MỤC'!$C$5:$C$104")
 
     hv = wb.create_sheet("HỌC VIÊN")
     tieu_de(hv, "3. HỌC VIÊN", "Mỗi người một dòng, kể cả khi học nhiều lớp. Chỉ nhập người đạt.")
     bang(hv, [("STT", 6, "", D), ("Họ và tên *", 26, "Nguyễn Văn A", D), ("Giới tính", 9, "Nam/Nữ", D),
-              ("Ngày sinh *", 12, "08/03/1996", NGAY), ("Số CCCD / hộ chiếu", 16, "001234567890", "@"),
+              ("Ngày sinh *", 12, "08/03/1996", "@"), ("Số CCCD / hộ chiếu", 16, "001234567890", "@"),
               ("Quốc tịch", 12, "Trống = VN", D), ("Chức vụ *", 22, "", D), ("Đơn vị", 26, "Trống = công ty", D),
               ("MSNV", 12, "", "@")] + [(f"Lớp {i}", 9, "", D) for i in range(1, 7)] +
              [("(trống)", 6, "", D), ("(trống)", 6, "", D), ("Bậc an toàn điện", 12, "1/5 đến 5/5", "@"),
@@ -186,14 +186,14 @@ def khach(noi_dung):
     for n in range(1, 7):
         ws = wb.create_sheet(f"Nhóm {n}")
         tieu_de(ws, f"NHÓM {n}", "Mỗi dòng một người. Nhóm 3: người học nhiều nội dung thì ghi nhiều dòng.")
-        cot = [(t, r, "", NGAY if t.startswith("Ngày") else "@" if t.startswith(("4 số", "MSNV")) else D)
+        cot = [(t, r, "", "@" if t.startswith(("Ngày sinh", "4 số", "MSNV")) else D)
                for t, r in COT_KHACH]
         bang(ws, cot, 304, dong_vd=False)
         chon(ws, "C5:C304", "Nam,Nữ")
         chon(ws, "K5:K304", "Đạt,Không đạt")
         chon(ws, "L5:M304", "x")
         if n == 3:
-            chon(ws, "J5:J304", "'DANH MỤC'!$A$2:$A$100")
+            chon(ws, "J5:J304", "'DANH MỤC'!$A$2:$A$100", go_tay=True)
     dm = wb.create_sheet("DANH MỤC")
     dm["A1"] = "Nội dung nhóm 3"
     dm.column_dimensions["A"].width = 44

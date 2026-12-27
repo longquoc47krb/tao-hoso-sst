@@ -3,11 +3,25 @@ import re
 from datetime import datetime
 import openpyxl
 from .co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, chuan, khoa, doc_cccd,
-                     doc_ngay, doc_ngay_sinh, doc_cac_ngay, doc_gio)
+                     doc_ngay, doc_ngay_sinh, doc_cac_ngay, doc_gio,
+                     chu_cong_ty, chu_ho_ten)
+from .ten_cong_ty import doan, gon, theo_nhan
 
 
 
 def doc_file(duong_dan, cong_ty="", luc=None):
+    bo = _doc(duong_dan, cong_ty, luc)
+    bo.cong_ty = chu_cong_ty(bo.cong_ty)
+    for h in bo.hoc_vien:
+        h.ho_ten = chu_ho_ten(h.ho_ten)
+        if khoa(h.don_vi) == khoa(bo.cong_ty):
+            h.don_vi = bo.cong_ty
+    for b in bo.buoi:
+        b.hoc_chung = chu_cong_ty(b.hoc_chung)
+    return bo
+
+
+def _doc(duong_dan, cong_ty, luc):
     luc = luc or datetime.now()
     if str(duong_dan).lower().endswith(".xls"):
         wb = _mo_xls(duong_dan)
@@ -17,11 +31,15 @@ def doc_file(duong_dan, cong_ty="", luc=None):
     if {"cong ty", "lop hoc", "hoc vien"} <= set(ten):
         return _noi_bo(wb, ten, luc)
     if "nhom 1" in ten or "nhom 3" in ten:
-        return _khach(wb, ten)
+        return _khach(wb, ten, str(duong_dan))
     for ws in wb:
         dau = [khoa(c.value) for c in next(ws.iter_rows(max_row=1), [])]
         if "ho va ten" in dau and "noi dung huan luyen" in dau:
-            return _mot_sheet(ws, dau, cong_ty)
+            bo = _mot_sheet(ws, dau, cong_ty)
+            doan(bo, [], str(duong_dan))
+            for h in bo.hoc_vien:
+                h.don_vi = h.don_vi or bo.cong_ty
+            return bo
     raise ValueError("Không nhận ra loại file. Cần file nhập nội bộ hoặc danh sách có cột "
                      "'Họ và tên', 'Nội dung huấn luyện'.")
 
@@ -242,7 +260,8 @@ def _mot_sheet(ws, dau, cong_ty):
     cot = lambda *k: next((i for i, t in enumerate(dau) if any(x in t for x in k)), None)
     c = {"ten": cot("ho va ten"), "msnv": cot("msnv"), "ns": cot("ngay sinh"), "cv": cot("chuc vu"),
          "nd": cot("noi dung"), "nh": cot("ngay hoc"), "gv": cot("giang vien"), "bac": cot("bac"),
-         "lt": cot("ly thuyet"), "th": cot("thuc hanh"), "gt": cot("gioi tinh"), "cc": cot("cccd", "cmnd", "ho chieu")}
+         "lt": cot("ly thuyet"), "th": cot("thuc hanh"), "gt": cot("gioi tinh"), "cc": cot("cccd", "cmnd", "ho chieu"),
+         "dv": cot("don vi", "cong ty")}
     nguoi, lop, dem = {}, {}, {}
     for r, dong in enumerate(ws.iter_rows(min_row=2, values_only=True), 2):
         def v(k):
@@ -282,7 +301,7 @@ def _mot_sheet(ws, dau, cong_ty):
         kn = (khoa(ten), ns, cccd)
         if kn not in nguoi:
             nguoi[kn] = h = HocVien(len(nguoi) + 1, ten, ns, chuan(v("gt")), cccd, chuc_vu=chuan(v("cv")),
-                                    don_vi=bo.cong_ty, msnv=chuan(v("msnv")), dong=r)
+                                    don_vi=chuan(v("dv")) or bo.cong_ty, msnv=chuan(v("msnv")), dong=r)
             bo.hoc_vien.append(h)
         h = nguoi[kn]
         h.bac_dien = h.bac_dien or chuan(v("bac"))
@@ -291,10 +310,11 @@ def _mot_sheet(ws, dau, cong_ty):
     return bo
 
 
-def _khach(wb, ten):
+def _khach(wb, ten, duong_dan=""):
     """Danh sách khách điền (mục 2.2). Dò cột theo tiêu đề. Ngày học và giảng viên nhập trong app."""
-    bo = BoDuLieu()
+    bo, dau_sheet = BoDuLieu(), []
     if "thong tin" in ten:
+        dau_sheet.append(list(wb[ten["thong tin"]].iter_rows(max_row=30, values_only=True)))
         for r in wb[ten["thong tin"]].iter_rows(max_col=2, values_only=True):
             nhan = khoa(r[0])
             if nhan.startswith("ten cong ty"):
@@ -313,6 +333,7 @@ def _khach(wb, ten):
                 bo.bao("loi", "Không tìm thấy dòng tiêu đề có cột Họ và tên.", ws.title)
             continue
         dau_trang = _dau_trang(hang[:dau])
+        dau_sheet.append(hang[:dau])
         td = [khoa(x) for x in hang[dau]]
         cot = lambda *k: next((i for i, t in enumerate(td) if any(x in t for x in k)), None)
         c = {"ten": cot("ho va ten", "ho ten"), "gt": cot("gioi tinh"), "ns": cot("ngay sinh", "nam sinh"),
@@ -358,6 +379,7 @@ def _khach(wb, ten):
                 bo.hoc_vien.append(nguoi[kn])
             if lop[kl].ma not in nguoi[kn].lop:
                 nguoi[kn].lop.append(lop[kl].ma)
+    doan(bo, dau_sheet, duong_dan)
     for h in bo.hoc_vien:
         h.don_vi = h.don_vi or bo.cong_ty
     return bo
@@ -368,7 +390,7 @@ def _dau_trang(hang):
     kq = {}
     nhan = {"cong_ty": "ten cong ty", "dia_chi": "dia chi", "thoi_gian": "thoi gian huan luyen"}
     for r in hang:
-        o = [chuan(x) for x in r if chuan(x)]
+        o = list(dict.fromkeys(chuan(x) for x in r if chuan(x)))      # ô gộp lặp lại cùng một chữ
         if not o:
             continue
         for k, tu in nhan.items():
@@ -376,12 +398,13 @@ def _dau_trang(hang):
             if tu in dau and "ghi chu" not in dau:
                 sau = o[0].split(":", 1)[1].strip() if ":" in o[0] else ""
                 kq[k] = (sau or (o[1] if len(o) > 1 else "")).strip(" .…")
+    kq["cong_ty"] = kq.get("cong_ty") or theo_nhan(hang)
     return kq
 
 
 def _ghi_cong_ty(bo, dt, sheet):
     ten = dt.get("cong_ty", "")
-    if ten and bo.cong_ty and khoa(ten) != khoa(bo.cong_ty):
+    if ten and bo.cong_ty and gon(ten) != gon(bo.cong_ty):
         bo.bao("loi", f"Tên công ty '{ten}' khác với '{bo.cong_ty}'.", sheet, 3, "Ghi thống nhất một tên")
     bo.cong_ty = bo.cong_ty or ten
     bo.dia_chi = bo.dia_chi or dt.get("dia_chi", "")

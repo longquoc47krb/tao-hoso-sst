@@ -71,6 +71,28 @@ def doc_ngay_sinh(v):
     return int(s) if re.fullmatch(r"(19|20)\d\d", s) else None
 
 
+def chu_ngay_sinh(v):
+    """Ngày sinh luôn ghi dạng chữ: đủ ngày thì dd/mm/yyyy, chỉ có năm thì giữ năm."""
+    if not v:
+        return ""
+    return str(v) if isinstance(v, int) else f"{v:%d/%m/%Y}"
+
+
+def ct_ngay_sinh(o):
+    """Công thức lấy ngày sinh từ ô o: ô chữ giữ nguyên, ô cũ dạng ngày hoặc số năm thì đổi ra chữ."""
+    return f'IF(ISTEXT({o}),{o},IF(LEN({o})<=4,{o}&"",TEXT({o},"dd/mm/yyyy")))'
+
+
+def chu_ho_ten(v):
+    """Họ tên viết hoa chữ cái đầu mỗi từ."""
+    return chuan(v).title()
+
+
+def chu_cong_ty(v):
+    """Tên công ty luôn viết hoa."""
+    return chuan(v).upper()
+
+
 def doc_cac_ngay(v):
     """'14,15,17/12/2026', '30/11,01/12/2026', '14-16/12/2026', '29, 30/11 và 02/12/2026'.
     Trả danh sách ngày tăng dần; None nếu viết sai."""

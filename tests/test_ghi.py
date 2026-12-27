@@ -141,6 +141,28 @@ class Ghi(unittest.TestCase):
         self.assertEqual(n1["N6"].value, "007")
         self.assertNotIn(p, [v[0] for v in g.chuan_bi(self.goc, bo, "44", CFG).viec])   # chạy lại: không thêm
 
+    def test_chon_file_theo_doi(self):
+        goc_p = self.so_chung_gia()
+        chon = os.path.join(self.tam, "so toi chon.xlsx")            # tên khác chuẩn, nhận theo sheet
+        shutil.move(goc_p, chon)
+        bo = du_lieu(ky=date(2027, 1, 5))
+        bo.lop = [l for l in bo.lop if l.ma == "N1"]
+        for h in bo.hoc_vien:
+            h.lop = ["N1"]
+        kh = self.chay_voi(bo, chon)
+        self.assertEqual([v[0] for v in kh.viec], [chon])
+        self.assertEqual([m.so for m in kh.muc], [1, 2])
+
+    def test_chon_file_sai_nhom(self):
+        sai = os.path.join(self.tam, "Theo doi cap chung nhan nhom 2.2026.xlsx")
+        with self.assertRaises(ValueError):
+            g.file_theo_doi(self.goc, "44", 1, [sai])
+
+    def chay_voi(self, bo, file_so):
+        kh = g.chuan_bi(self.goc, bo, "44", dict(CFG, chon_so=[file_so]))
+        g.thuc_hien(kh)
+        return kh
+
     def test_thay_lien_ket_hai_lan(self):
         wb = openpyxl.Workbook()
         b = io.BytesIO()
