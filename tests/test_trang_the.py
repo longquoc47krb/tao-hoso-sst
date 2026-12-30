@@ -50,6 +50,21 @@ class TrangThe(unittest.TestCase):
             self.assertAlmostEqual(cao(26, 46), 279, delta=0.2)
             self.assertLess(cao(1, 60), 809)
 
+    def test_cong_viec_sat_da_hoan_thanh(self):
+        """Không có MSNV: hàng trống nằm trên họ tên; trang in kiểu cũ được sửa lại."""
+        from sst.trang_the import can_trang_in, dung_trang_in
+        _, so, dau, _ = self.tao(du_lieu())
+        ct = lambda r: so.sheet("IN 1 dòng")._o(r)["B"].findtext(q("f"))
+        self.assertIn("Công Việc", ct(9))
+        self.assertNotIn('""', ct(9).split(",")[-1])
+        self.assertFalse(can_trang_in(so, dau))
+        sh = so.sheet("IN 1 dòng")
+        sh.ghi(6, "B", None, sh.kieu(6, "B"), '"Họ và Tên : "&F6')          # giả lập trang cũ
+        self.assertTrue(can_trang_in(so, dau))
+        dung_trang_in(so, dau, False)
+        self.assertIn(",16,FALSE)", ct(6))
+        self.assertFalse(can_trang_in(so, dau))
+
     def test_file_da_co(self):
         bo = du_lieu()
         d = os.path.join(self.goc, "THE AT 2026")

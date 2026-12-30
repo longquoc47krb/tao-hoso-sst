@@ -1,6 +1,7 @@
 """Giao diện một cửa sổ: tab Làm nhanh và tab Bộ đã tạo. Đọc ghi file chạy ở luồng riêng."""
 import json
 import os
+import re
 import queue
 import sys
 import threading
@@ -17,6 +18,7 @@ from .ghi_du_lieu import tim_goc
 from .doc_file import doc_file
 from .danh_muc import DanhMuc
 from .hop_chon_nhom import HopChonNhom
+from .ten_cong_ty import tach_cong_ty
 from .lam_nhanh import LamNhanh
 from .lich_xem import MO, NHAT, VIEN
 from .nhap_buoi import NhapBuoi
@@ -25,6 +27,14 @@ XANH, DAM, NGOC, NAVY = "#0077FF", "#0A5FD1", "#1FBFC4", "#0B2545"
 
 def thu_muc_goc():
     return getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def dat_icon(root):
+    if sys.platform == "win32":
+        try:  # default= để hộp thoại con dùng chung icon
+            root.iconbitmap(default=os.path.join(thu_muc_goc(), "bieu_tuong", "app.ico"))
+        except tk.TclError:
+            pass
 
 
 def nap_cau_hinh():
@@ -112,6 +122,7 @@ class UngDung(tk.Tk):
         self.cho = queue.Queue()
         self.ban = False
         self.title("SST - Lập hồ sơ huấn luyện ATVSLĐ")
+        dat_icon(self)
         self.geometry("1180x720")
         self.minsize(1000, 640)
         self._kieu()
@@ -278,8 +289,9 @@ class UngDung(tk.Tk):
                     return
                 if not tra:
                     return self.chon_nhom(tep)
-                P.tao_file_noi_bo(tep, dich, noi_dung=self.dm.lay("noi_dung"),
-                                giang_vien=self.dm.lay("giang_vien"), bo=bo)
+                dich = self.tao_nhap(tep, dich, bo)
+                if not dich:
+                    return
             tep = dich
             self.v_file.set(tep)
 
@@ -310,10 +322,47 @@ class UngDung(tk.Tk):
         while os.path.exists(dich):          # không ghi đè file nhập đã có
             i += 1
             dich = f"{goc} {i}.xlsx"
-        P.tao_file_noi_bo(tep, dich, noi_dung=self.dm.lay("noi_dung"),
-                                giang_vien=self.dm.lay("giang_vien"), bo=h.kq)
+        dich = self.tao_nhap(tep, dich, h.kq)
+        if not dich:
+            return
         self.v_file.set(dich)
         self.mo()
+
+    def tao_nhap(self, tep, dich, bo):
+        """Tạo file nhập. Danh sách nhiều công ty thì mỗi công ty một file; trả file sẽ mở (None: dừng)."""
+        def tao(dich, bo):
+            P.tao_file_noi_bo(tep, dich, noi_dung=self.dm.lay("noi_dung"),
+                              giang_vien=self.dm.lay("giang_vien"), bo=bo)
+            return dich
+
+        cac = tach_cong_ty(bo)
+        if not cac:
+            return tao(dich, bo)
+        ds = "\n".join(f"  {t}: {len(b.hoc_vien)} người" for t, b in cac[:15])
+        if len(cac) > 15:
+            ds += f"\n  … và {len(cac) - 15} công ty nữa"
+        tra = messagebox.askyesnocancel(
+            "Nhiều công ty", f"Danh sách có {len(cac)} công ty:\n{ds}\n\nCó: tách mỗi công ty một bộ hồ sơ riêng.\n"
+            "Không: gộp chung thành một bộ.", parent=self)
+        if tra is None:
+            return None
+        if not tra:
+            return tao(dich, bo)
+        tep_ct = []
+        for t, b in cac:
+            ten = re.sub(r'[\\/:*?"<>|]+', " ", t).strip(" .")[:60]
+            goc, i = f"{os.path.splitext(tep)[0]} - {ten} - file nhap", 1
+            moi = goc + ".xlsx"
+            while os.path.exists(moi):
+                i += 1
+                moi = f"{goc} {i}.xlsx"
+            tep_ct.append(tao(moi, b))
+        messagebox.showinfo(
+            "Đã tách", f"Đã tạo {len(tep_ct)} file nhập cạnh file danh sách:\n" +
+            "\n".join(f"  {os.path.basename(x)}" for x in tep_ct[:15]) +
+            ("\n  …" if len(tep_ct) > 15 else "") +
+            "\n\nApp đang mở công ty đầu tiên. Làm xong thì chọn file của công ty kế tiếp.", parent=self)
+        return tep_ct[0]
 
     def nhap_da_hoc(self, san=None):
         """Nhập nhiều buổi đã học trong quá khứ một lần. san: [(ngày, mã lớp, giảng viên)] điền sẵn."""
@@ -359,6 +408,8 @@ def chay():
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            # Không có ID riêng thì taskbar hiện icon của Python
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SST.HoSo")
         except Exception:
             pass
     UngDung().mainloop()

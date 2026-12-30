@@ -80,6 +80,31 @@ class QuyetDinh(unittest.TestCase):
         self.assertIn("Người Thử Hai", o(gt["So theo doi Cap The"]))
         self.assertNotIn("Người Thử Hai", o(gt["So theo doi Cap The (2)"]))
 
+    def test_lop_tach_moi_lop_mot_sheet(self):
+        for nd in ("44", "25", "62", "SCC"):
+            bo = du_lieu()
+            goc = next(l for l in bo.lop if l.nghi_dinh == nd and l.nhom != 3)
+            moi = LopHoc(goc.ma + "-09", nd, goc.nhom, ngay=list(goc.ngay), giang_vien=list(goc.giang_vien),
+                         loai=goc.loai, doi_tuong_scc=goc.doi_tuong_scc, tach=goc.ma)
+            goc.tach = goc.ma
+            bo.lop.append(moi)
+            nguoi = [h for h in bo.hoc_vien if goc.ma in h.lop]
+            self.assertGreaterEqual(len(nguoi), 1, nd)
+            them = HocVien(len(bo.hoc_vien) + 1, "Người Thử Tách", nguoi[0].ngay_sinh, nguoi[0].gioi_tinh,
+                           chuc_vu="CN", don_vi=bo.cong_ty, lop=[moi.ma], bac_dien=nguoi[0].bac_dien)
+            bo.hoc_vien.append(them)
+            _, wb, gt = self.tao(nd, bo)
+            duoi = {goc.ma: f"Nhóm {goc.nhom}-1", moi.ma: f"Nhóm {goc.nhom}-2"} if nd == "44" else {}
+            rieng = {ma: [n for n in gt.sheetnames if n == duoi.get(ma) or n.endswith(" " + ma)]
+                     for ma in (goc.ma, moi.ma)}
+            self.assertEqual([len(x) for x in rieng.values()], [1, 1], (nd, gt.sheetnames))
+            self.assertIn("Người Thử Tách", o(gt[rieng[moi.ma][0]]))
+            self.assertNotIn("Người Thử Tách", o(gt[rieng[goc.ma][0]]))
+            if nd == "62":
+                self.assertEqual(wb["Quyết Định"]["D8"].value.count("MAX("), 2)
+            shutil.rmtree(self.tam)
+            self.setUp()
+
     def test_25(self):
         _, wb, gt = self.tao("25")
         self.assertEqual([n for n in wb.sheetnames if n.startswith("Danh")], ["Danh Sach N1"])
@@ -111,6 +136,15 @@ class QuyetDinh(unittest.TestCase):
         a5 = gt["Quyết Định"]["A5"].value
         self.assertLess(a5.index("19/2016/TT-BYT"), a5.index("Căn cứ vào Giấy chứng nhận"))
         self.assertNotIn("58/2026", a5)
+
+    def test_vung_in_toi_dong_cuoi_co_noi_dung(self):
+        wb = self.tao("44")[1]
+        ds = [ws for ws in wb if ws.title.lower().startswith(("so theo doi", "nhóm"))]
+        self.assertTrue(ds)
+        for ws in ds:
+            cuoi = max(c.row for r in ws.iter_rows() for c in r if str(c.value or "").strip())
+            gop = max((m.max_row for m in ws.merged_cells.ranges if m.start_cell.value), default=0)
+            self.assertTrue(ws.print_area.endswith(f"${max(cuoi, gop)}"), (ws.title, ws.print_area))
 
     def test_khong_ghi_de(self):
         self.tao("25")

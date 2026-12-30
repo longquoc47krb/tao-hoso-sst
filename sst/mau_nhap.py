@@ -54,6 +54,8 @@ def ghi(ws, dong, gia_tri):
 
 
 D, NGAY = None, "dd/mm/yyyy"
+TOI_DA_LOP, TOI_DA_NGUOI, TOI_DA_BUOI = 100, 3000, 2000
+HET_LOP, HET_NGUOI, HET_BUOI = TOI_DA_LOP + 5, TOI_DA_NGUOI + 5, TOI_DA_BUOI + 5   # dòng cuối; dữ liệu từ dòng 6
 
 
 def noi_bo(noi_dung, gv, du_lieu=False):
@@ -82,16 +84,16 @@ def noi_bo(noi_dung, gv, du_lieu=False):
               ("Giảng viên 1 *", 22, "", D), ("Giảng viên 2", 22, "", D), ("Giảng viên 3", 22, "", D),
               ("(trống)", 6, "", D), ("(trống)", 6, "", D), ("Loại huấn luyện", 16, "Trống = Lần đầu", D),
               ("Nghị định", 11, "Trống = 44", D), ("Đối tượng SCC", 20, "Bắt buộc với SCC", D),
-              ("Mẫu chứng nhận SCC", 30, "Trống = Ban đầu", D)], 40)
+              ("Mẫu chứng nhận SCC", 30, "Trống = Ban đầu", D)], HET_LOP)
     for c in "KL":
         lh.column_dimensions[c].hidden = True
-    chon(lh, "M6:M40", "Lần đầu,Định kỳ,Huấn luyện lại")
-    chon(lh, "N6:N40", "44,25,62,SCC")
-    chon(lh, "O6:O40", "Người lao động,Lực lượng sơ cứu")
-    chon(lh, "P6:P40", "Ban đầu,Ban đầu có nội dung huấn luyện,Nâng cao")
-    chon(lh, "C6:C40", "'DANH MỤC'!$A$5:$A$104", go_tay=True)
+    chon(lh, f"M6:M{HET_LOP}", "Lần đầu,Định kỳ,Huấn luyện lại")
+    chon(lh, f"N6:N{HET_LOP}", "44,25,62,SCC")
+    chon(lh, f"O6:O{HET_LOP}", "Người lao động,Lực lượng sơ cứu")
+    chon(lh, f"P6:P{HET_LOP}", "Ban đầu,Ban đầu có nội dung huấn luyện,Nâng cao")
+    chon(lh, f"C6:C{HET_LOP}", "'DANH MỤC'!$A$5:$A$104", go_tay=True)
     for c in "HIJ":
-        chon(lh, f"{c}6:{c}40", "'DANH MỤC'!$C$5:$C$104")
+        chon(lh, f"{c}6:{c}{HET_LOP}", "'DANH MỤC'!$C$5:$C$104")
 
     hv = wb.create_sheet("HỌC VIÊN")
     tieu_de(hv, "3. HỌC VIÊN", "Mỗi người một dòng, kể cả khi học nhiều lớp. Chỉ nhập người đạt.")
@@ -100,14 +102,14 @@ def noi_bo(noi_dung, gv, du_lieu=False):
               ("Quốc tịch", 12, "Trống = VN", D), ("Chức vụ *", 22, "", D), ("Đơn vị", 26, "Trống = công ty", D),
               ("MSNV", 12, "", "@")] + [(f"Lớp {i}", 9, "", D) for i in range(1, 7)] +
              [("(trống)", 6, "", D), ("(trống)", 6, "", D), ("Bậc an toàn điện", 12, "1/5 đến 5/5", "@"),
-              ("Vị trí làm việc", 22, "", D)], 505)
+              ("Vị trí làm việc", 22, "", D)], HET_NGUOI)
     for c in "PQ":
         hv.column_dimensions[c].hidden = True
-    for r in range(6, 506):
+    for r in range(6, HET_NGUOI + 1):
         hv.cell(r, 1, f'=IF(B{r}="","",COUNTA(B$6:B{r}))')
-    chon(hv, "C6:C505", "Nam,Nữ")
-    chon(hv, "R6:R505", "1/5,2/5,3/5,4/5,5/5")
-    chon(hv, "J6:O505", "'LỚP HỌC'!$A$6:$A$40")
+    chon(hv, f"C6:C{HET_NGUOI}", "Nam,Nữ")
+    chon(hv, f"R6:R{HET_NGUOI}", "1/5,2/5,3/5,4/5,5/5")
+    chon(hv, f"J6:O{HET_NGUOI}", f"'LỚP HỌC'!$A$6:$A${HET_LOP}")
 
     bh = wb.create_sheet("BUỔI HỌC")
     tieu_de(bh, "4. BUỔI HỌC", "Trạng thái chỉ ghi Đã học khi buổi đã kết thúc. Cột vắng: STT học viên, cách nhau dấu phẩy.")
@@ -115,13 +117,13 @@ def noi_bo(noi_dung, gv, du_lieu=False):
               ("Phút nghỉ", 9, "", D)] + [(f"Mã lớp {i}", 10, "", D) for i in range(1, 5)] +
              [("Giảng viên *", 22, "", D), ("STT vắng", 14, "2,5", "@"), ("(trống)", 6, "", D), ("(trống)", 6, "", D),
               ("Công ty học chung", 26, "", D), ("Mã lớp 5", 10, "", D), ("Mã lớp 6", 10, "", D),
-              ("Trạng thái", 12, "Dự kiến", D)], 305)
+              ("Trạng thái", 12, "Dự kiến", D)], HET_BUOI)
     for c in "KL":
         bh.column_dimensions[c].hidden = True
-    chon(bh, "P6:P305", "Dự kiến,Đã học,Hủy")
-    chon(bh, "I6:I305", "'DANH MỤC'!$C$5:$C$104")
+    chon(bh, f"P6:P{HET_BUOI}", "Dự kiến,Đã học,Hủy")
+    chon(bh, f"I6:I{HET_BUOI}", "'DANH MỤC'!$C$5:$C$104")
     for c in "EFGHNO":
-        chon(bh, f"{c}6:{c}305", "'LỚP HỌC'!$A$6:$A$40")
+        chon(bh, f"{c}6:{c}{HET_BUOI}", f"'LỚP HỌC'!$A$6:$A${HET_LOP}")
 
     dm = wb.create_sheet("DANH MỤC")
     tieu_de(dm, "DANH MỤC", "Thêm nội dung hoặc giảng viên vào dòng trống kế tiếp.")
@@ -188,12 +190,12 @@ def khach(noi_dung):
         tieu_de(ws, f"NHÓM {n}", "Mỗi dòng một người. Nhóm 3: người học nhiều nội dung thì ghi nhiều dòng.")
         cot = [(t, r, "", "@" if t.startswith(("Ngày sinh", "4 số", "MSNV")) else D)
                for t, r in COT_KHACH]
-        bang(ws, cot, 304, dong_vd=False)
-        chon(ws, "C5:C304", "Nam,Nữ")
-        chon(ws, "K5:K304", "Đạt,Không đạt")
-        chon(ws, "L5:M304", "x")
+        bang(ws, cot, TOI_DA_NGUOI + 4, dong_vd=False)
+        chon(ws, f"C5:C{TOI_DA_NGUOI + 4}", "Nam,Nữ")
+        chon(ws, f"K5:K{TOI_DA_NGUOI + 4}", "Đạt,Không đạt")
+        chon(ws, f"L5:M{TOI_DA_NGUOI + 4}", "x")
         if n == 3:
-            chon(ws, "J5:J304", "'DANH MỤC'!$A$2:$A$100", go_tay=True)
+            chon(ws, f"J5:J{TOI_DA_NGUOI + 4}", "'DANH MỤC'!$A$2:$A$100", go_tay=True)
     dm = wb.create_sheet("DANH MỤC")
     dm["A1"] = "Nội dung nhóm 3"
     dm.column_dimensions["A"].width = 44

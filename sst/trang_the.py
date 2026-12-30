@@ -26,7 +26,7 @@ def co_so(o_so):
 
 def can_trang_in(so, so_dau):
     """File thẻ chưa có ba trang in, hoặc bìa đang trỏ số khác."""
-    return BIA in so.sheets and (TRANG_IN[1] not in so.sheets and MAU_IN in so.sheets
+    return BIA in so.sheets and (_kieu_cu(so) or TRANG_IN[1] not in so.sheets and MAU_IN in so.sheets
                                  or TRANG_IN[1] in so.sheets and so.sheet(BIA).gia_tri(7, "F") != so_dau)
 
 
@@ -52,8 +52,39 @@ def dung_trang_in(so, so_dau, moi=True):
         con = list(so.sheets)
         dau = [n for n in con if n.startswith("Bìa")]
         so.sap_sheet(dau + list(TRANG_IN.values()) + [n for n in con if n not in dau and n not in TRANG_IN.values()])
+    elif _kieu_cu(so):
+        _sua_dong_dau(so)
     so.tinh_lai_khi_mo()
     return ""
+
+
+def _dong_dau(o):
+    """Công thức bốn dòng đầu thẻ số ở ô o. Không có MSNV thì hàng trống nằm trên họ tên,
+    để công việc luôn sát "Đã hoàn thành khóa huấn luyện"."""
+    tra = lambda cot: f"VLOOKUP({o},'{TRANG_THE}'!{VUNG},{cot},FALSE)"
+    neu = lambda ct: f'IF({co_so(o)},"",{ct})'
+    ma, ten = f'{tra(16)}&""', f'"Họ và Tên : "&{tra(2)}'
+    return [neu(f'IF({ma}="","",{ten})'), neu(f'IF({ma}="",{ten},"MSNV: "&{ma})'),
+            neu(f'"Ngày Sinh : "&{ct_ngay_sinh(tra(3))}'), neu(f'"Công Việc : "&{tra(4)}')]
+
+
+def _kieu_cu(so):
+    """Trang in app đã thêm trước đây còn để hàng trống giữa công việc và "Đã hoàn thành"."""
+    if TRANG_IN[1] not in so.sheets:
+        return False
+    ct = next((ct for r, c, ct in cong_thuc(so.sheet(TRANG_IN[1])) if (r, c) == (THE[0], "B")), "")
+    return "Họ và Tên" in ct and ",16,FALSE)" not in ct
+
+
+def _sua_dong_dau(so):
+    for ten in TRANG_IN.values():
+        if ten not in so.sheets:
+            continue
+        sh = so.sheet(ten)
+        for r0 in THE:
+            for c, o in zip("BCD", (f"F{r0}", f"F{r0 + 2}", f"F{r0 + 3}")):
+                for r, ct in enumerate(_dong_dau(o), r0):
+                    sh.ghi(r, c, None, sh.kieu(r, c), ct)
 
 
 def _mot_trang(so, ten, n, co_lai):
@@ -71,13 +102,8 @@ def _mot_trang(so, ten, n, co_lai):
         for c, o in zip("BCD", (f"F{r0}", f"F{r0 + 2}", f"F{r0 + 3}")):
             tra = lambda cot: f"VLOOKUP({o},'{TRANG_THE}'!{VUNG},{cot},FALSE)"
             neu = lambda ct: f'IF({co_so(o)},"",{ct})'
-            ma, sinh = f'{tra(16)}&""', f'"Ngày Sinh : "&{ct_ngay_sinh(tra(3))}'
-            viec = f'"Công Việc : "&{tra(4)}'
-            dat(r0, c, neu(f'"Họ và Tên : "&{tra(2)}'))
-            # không có MSNV thì dồn ngày sinh, công việc lên, không chừa hàng trống giữa thẻ
-            dat(r0 + 1, c, neu(f'IF({ma}="",{sinh},"MSNV: "&{ma})'))
-            dat(r0 + 2, c, neu(f'IF({ma}="",{viec},{sinh})'))
-            dat(r0 + 3, c, neu(f'IF({ma}="","",{viec})'))
+            for r, ct in enumerate(_dong_dau(o), r0):
+                dat(r, c, ct)
             dat(r0 + 4, c, neu('"Đã hoàn thành khóa huấn luyện :"'))
             dat(r0 + 5, c, neu(tra(5)), n == 1)
             dat(r0 + 6, c, neu(f'IF(LEN({tra(7)})=25,"Từ ngày ","Ngày ")&{tra(7)}'))

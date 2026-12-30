@@ -101,19 +101,20 @@ def chu_cong_ty(v):
 
 def doc_cac_ngay(v):
     """'14,15,17/12/2026', '30/11,01/12/2026', '14-16/12/2026', '29, 30/11 và 02/12/2026'.
+    Khoảng viết bằng '-' không tính Chủ nhật ở giữa; viết 'đến' thì tính đủ.
     Trả danh sách ngày tăng dần; None nếu viết sai."""
     if isinstance(v, (date, datetime)):
         return [doc_ngay(v)]
     s = chuan(v).lower().replace("–", "-").replace("—", "-")
     s = re.sub(r"\s*(và|;|&)\s*", ",", s)
-    s = re.sub(r"\s*(đến)\s*", "-", s).replace(" ", "")
+    s = re.sub(r"\s*(đến)\s*", "~", s).replace(" ", "")
     if not s:
         return []
     phan = [p for p in s.split(",") if p]
     thang = nam = None
     ket_qua = []
     for p in reversed(phan):
-        dau = p.split("-")
+        dau = re.split("[-~]", p)
         if len(dau) > 2:
             return None
         cac = []
@@ -140,7 +141,8 @@ def doc_cac_ngay(v):
             a, b = cac
             if b < a or (b - a).days > 62:
                 return None
-            cac = [a + timedelta(i) for i in range((b - a).days + 1)]
+            giua = (a + timedelta(i) for i in range(1, (b - a).days))
+            cac = sorted({a, b, *(d for d in giua if "~" in p or d.weekday() != 6)})
         ket_qua.extend(cac)
     return sorted(set(ket_qua))
 
@@ -187,6 +189,7 @@ class HocVien:
     bac_dien: str = ""
     vi_tri: str = ""
     dong: int = 0
+    cty: str = ""                  # công ty của người này khi danh sách gộp nhiều công ty
 
 
 @dataclass
@@ -201,6 +204,7 @@ class LopHoc:
     loai: str = "Lần đầu"
     doi_tuong_scc: str = ""
     mau_scc: str = "Ban đầu"
+    tach: str = ""                 # mã lớp gốc nếu là lớp tách; mỗi lớp tách có sheet riêng
     dong: int = 0
 
 
@@ -241,6 +245,7 @@ class BoDuLieu:
     hoc_vien: list = field(default_factory=list)
     buoi: list = field(default_factory=list)
     loi: list = field(default_factory=list)
+    dia_chi_ct: dict = field(default_factory=dict)  # khóa tên công ty -> địa chỉ ghi ở sheet của công ty đó
 
     def tim_lop(self, ma):
         return next((l for l in self.lop if l.ma == ma), None)

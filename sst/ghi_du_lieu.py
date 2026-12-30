@@ -34,16 +34,24 @@ def ngay_dai(ds):
 
 
 def ngay_ngan(ds):
-    ds = sorted(set(ds))
-    if len(ds) > 2 and len({(d.year, d.month) for d in ds}) == 1 and (ds[-1] - ds[0]).days == len(ds) - 1:
-        return f"{ds[0]:%d}-{ds[-1]:%d/%m/%Y}"
-    nhom = []
-    for d in ds:
-        if nhom and (nhom[-1][-1].month, nhom[-1][-1].year) == (d.month, d.year):
-            nhom[-1].append(d)
+    """'19-25,28/12/2026'. Từ 3 ngày học liền nhau thì viết khoảng; nghỉ Chủ nhật ở giữa vẫn là liền nhau
+    (đọc lại bằng doc_cac_ngay, khoảng 'a-b' không tính Chủ nhật ở giữa)."""
+    nhom = []                                # mỗi tháng một nhóm, mỗi nhóm gồm các đợt liền nhau
+    for d in sorted(set(ds)):
+        if not nhom or (nhom[-1][-1][-1].month, nhom[-1][-1][-1].year) != (d.month, d.year):
+            nhom.append([[d]])
+            continue
+        truoc = nhom[-1][-1][-1]
+        ke = truoc + timedelta(1)
+        if ke.weekday() == 6 and ke != d:
+            ke += timedelta(1)
+        # có học Chủ nhật thì ghi riêng ngày đó, không gộp vào khoảng
+        if d == ke and d.weekday() != 6 and truoc.weekday() != 6:
+            nhom[-1][-1].append(d)
         else:
-            nhom.append([d])
-    return ",".join(",".join(f"{d:%d}" for d in g) + f"/{g[0]:%m/%Y}" for g in nhom)
+            nhom[-1].append([d])
+    viet = lambda dot: [f"{dot[0]:%d}-{dot[-1]:%d}"] if len(dot) > 2 else [f"{d:%d}" for d in dot]
+    return ",".join(",".join(x for dot in g for x in viet(dot)) + f"/{g[0][0]:%m/%Y}" for g in nhom)
 
 
 def ky_chu(d):
@@ -58,8 +66,12 @@ def het_han(tu, nam):
     return moc - timedelta(1)
 
 
-def thoi_han(tu, nam):
-    return f"Từ ngày {tu:%d/%m/%Y} đến ngày {het_han(tu, nam):%d/%m/%Y}"
+def thoi_han(tu, nam, cung_ngay=False):
+    """cung_ngay: đến đúng ngày, tháng đó của năm hết hạn; không thì lùi một ngày."""
+    den = het_han(tu, nam) + timedelta(1 if cung_ngay else 0)
+    if cung_ngay and (tu.month, tu.day) == (2, 29):
+        den = date(tu.year + nam, 2, 28) if den.month == 3 else den
+    return f"Từ ngày {tu:%d/%m/%Y} đến ngày {den:%d/%m/%Y}"
 
 
 # ---------- hồ sơ cần cấp ----------
@@ -305,7 +317,7 @@ def _gia_tri(m, bo, cfg, nguoi_pt, chung=False):
             if h.msnv:
                 cc["N"] = str(h.msnv)
         return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
-                "H": dai, "I": thoi_han(m.ky, han), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
+                "H": dai, "I": thoi_han(m.ky, han, cung_ngay=True), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
     if m.loai == "cn25":
         return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
                 "H": dai, "I": ky_chu(m.ky), "J": nguoi_pt, "K": date.today(), "L": h.quoc_tich,

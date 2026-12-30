@@ -45,6 +45,7 @@ class So:
         self.bo_calc = False
         self.bo = set()         # phần bị bỏ khỏi file
         self.dem = 0
+        self.co_danh_sach = set()   # phần sheet có danh sách học viên, cần đặt vùng in
         wb = etree.fromstring(self.z.read("xl/workbook.xml"))
         rels = etree.fromstring(self.z.read("xl/_rels/workbook.xml.rels"))
         dich = {r.get("Id"): r.get("Target") for r in rels}
@@ -247,6 +248,23 @@ class So:
         chu = lambda i: (chu((i - 1) // 26) if i > 26 else "") + chr(65 + (i - 1) % 26)
         e = etree.SubElement(dn, q("definedName"), name="_xlnm.Print_Area", localSheetId=vt)
         e.text = "'%s'!$%s$%d:$%s$%d" % (ten.replace("'", "''"), chu(c1), r1, chu(c2), r2)
+
+    def vung_in_theo_noi_dung(self, ten):
+        """Vùng in từ A1 tới dòng, cột cuối có nội dung (tính cả ô gộp), bỏ phần chỉ có định dạng phía dưới."""
+        sh = self.sheet(ten)
+        dong = cot = 1
+        co = set()
+        for c in sh.data.iter(q("c")):
+            chu, r = re.match(r"([A-Z]+)(\d+)", c.get("r")).groups()
+            if c.find(q("f")) is not None or str(sh.gia_tri(int(r), chu) or "").strip():
+                co.add(c.get("r"))
+                dong, cot = max(dong, int(r)), max(cot, so_cot(chu))
+        for m in sh.goc.iter(q("mergeCell")):
+            dau, cuoi = m.get("ref").split(":")
+            if dau in co:
+                chu, r = re.match(r"([A-Z]+)(\d+)", cuoi).groups()
+                dong, cot = max(dong, int(r)), max(cot, so_cot(chu))
+        self.dat_vung_in(ten, (1, 1, cot, dong))
 
     def sap_sheet(self, thu_tu):
         """Sắp lại thứ tự sheet theo danh sách tên (giữ đúng localSheetId)."""
@@ -535,7 +553,7 @@ class Sheet:
             sau.addprevious(moi)
 
     def __init__(self, so, phan):
-        self.so = so
+        self.so, self.phan = so, phan
         self.goc = so.cay(phan)
         self.data = self.goc.find(q("sheetData"))
         self.hang = {int(r.get("r")): r for r in self.data.findall(q("row"))}

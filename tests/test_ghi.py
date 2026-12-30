@@ -89,7 +89,7 @@ class Ghi(unittest.TestCase):
         p = g.file_theo_doi(self.goc, "44", 1)
         ws = openpyxl.load_workbook(p)["Thong tin cap chung Nhan"]
         self.assertEqual([ws["A8"].value, ws["B8"].value, ws["F8"].value], [101, "Người Thử Một", None])
-        self.assertEqual(ws["I8"].value, "Từ ngày 22/12/2026 đến ngày 21/12/2028")
+        self.assertEqual(ws["I8"].value, "Từ ngày 22/12/2026 đến ngày 22/12/2028")
         lan2 = self.chay(du_lieu(), "44")
         self.assertEqual(lan2.viec, [])
         self.assertEqual([m.so for m in lan2.muc], [m.so for m in kh.muc])
@@ -225,11 +225,24 @@ class Ghi(unittest.TestCase):
         with self.assertRaises(g.CanChon):
             g.chuan_bi(self.goc, du_lieu("Công ty Thử Nghiệm XY"), "44", CFG)
 
+    def test_thoi_han(self):
+        ky = date(2026, 10, 2)
+        self.assertEqual(g.thoi_han(ky, 2, cung_ngay=True), "Từ ngày 02/10/2026 đến ngày 02/10/2028")
+        self.assertEqual(g.thoi_han(ky, 2), "Từ ngày 02/10/2026 đến ngày 01/10/2028")
+        self.assertEqual(g.thoi_han(date(2028, 2, 29), 2, cung_ngay=True), "Từ ngày 29/02/2028 đến ngày 28/02/2030")
+
     def test_dang_ngay(self):
         d = lambda *x: [date(2026, 12, i) for i in x]
         self.assertEqual(g.ngay_dai(d(14, 15, 16)), "14/12/2026 đến 16/12/2026")
         self.assertEqual(g.ngay_ngan(d(14, 15, 16)), "14-16/12/2026")
         self.assertEqual(g.ngay_dai(d(14, 15, 17)), "14,15,17/12/2026")
+        for ds, chu in ((d(19, 21, 22, 23, 24, 25), "19-25/12/2026"),       # 20/12 là Chủ nhật
+                        (d(19, 21), "19,21/12/2026"),
+                        (d(14, 15, 16, 18, 22, 23), "14-16,18,22,23/12/2026"),
+                        (d(19, 20, 21), "19,20,21/12/2026")):               # có học Chủ nhật
+            self.assertEqual(g.ngay_ngan(ds), chu)
+            self.assertEqual(g.doc_cac_ngay(chu), ds)
+        self.assertEqual(g.doc_cac_ngay("19/12/2026 đến 21/12/2026"), d(19, 20, 21))
 
 class CongThucChung(unittest.TestCase):
     def test_ghi_de_o_goc(self):
