@@ -9,6 +9,14 @@ from sst.trang_the import so_dong
 from sst.xlsx_va import So, q
 
 BA_TRANG = ["IN 1 dòng", "IN 2 dòng", "IN 3 dòng"]
+BA_MSNV = [f"{t} MSNV" for t in BA_TRANG]
+
+
+def _khong_msnv():
+    bo = du_lieu()
+    for h in bo.hoc_vien:
+        h.msnv = ""
+    return bo
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(MAU, "HO SO HUAN LUYEN")), "không có thư mục mau")
@@ -33,11 +41,13 @@ class TrangThe(unittest.TestCase):
         for h in bo.hoc_vien:
             h.msnv = "007"
         _, so, dau, kq = self.tao(bo)
-        self.assertEqual([n for n in so.sheets if n.startswith("IN")], BA_TRANG)
+        self.assertEqual([n for n in so.sheets if n.startswith("IN")], BA_TRANG + BA_MSNV)
+        self.assertIn("MSNV", kq["canh_bao"][0] + " ".join(kq["canh_bao"]))
+        self.assertFalse(any('"MSNV: "' in (so.sheet(t)._o(7)["B"].findtext(q("f")) or "") for t in BA_TRANG))
         self.assertEqual(len(os.listdir(self.kq)), 1)                          # chỉ xuất sổ theo dõi
         self.assertEqual(so.sheet("Bìa (ccty) (2)").gia_tri(7, "F"), dau)
         self.assertEqual(so.sheet("Thong tin cap the").gia_tri(16, "P"), "007")
-        for n, ten in enumerate(BA_TRANG, 1):    # có hàng MSNV; hàng nội dung đủ cao; ba hàng thẻ khớp bìa; vừa một trang
+        for n, ten in [*enumerate(BA_MSNV, 1)]:    # có hàng MSNV; hàng nội dung đủ cao; ba hàng thẻ khớp bìa; vừa một trang
             sh = so.sheet(ten)
             ct = lambda r, c: sh._o(r)[c].findtext(q("f"))
             self.assertIn('"MSNV: "', ct(7, "B"))
@@ -53,7 +63,7 @@ class TrangThe(unittest.TestCase):
     def test_cong_viec_sat_da_hoan_thanh(self):
         """Không có MSNV: hàng trống nằm trên họ tên; trang in kiểu cũ được sửa lại."""
         from sst.trang_the import can_trang_in, dung_trang_in
-        _, so, dau, _ = self.tao(du_lieu())
+        _, so, dau, _ = self.tao(_khong_msnv())
         ct = lambda r: so.sheet("IN 1 dòng")._o(r)["B"].findtext(q("f"))
         self.assertIn("Công Việc", ct(9))
         self.assertNotIn('""', ct(9).split(",")[-1])
@@ -62,8 +72,26 @@ class TrangThe(unittest.TestCase):
         sh.ghi(6, "B", None, sh.kieu(6, "B"), '"Họ và Tên : "&F6')          # giả lập trang cũ
         self.assertTrue(can_trang_in(so, dau))
         dung_trang_in(so, dau, False)
-        self.assertIn(",16,FALSE)", ct(6))
+        self.assertEqual(ct(6), '""')
+        self.assertIn("Họ và Tên", ct(7))
+        self.assertNotIn("IN 1 dòng MSNV", so.sheets)                        # không có MSNV thì không tạo
         self.assertFalse(can_trang_in(so, dau))
+
+    def test_them_trang_msnv_sau(self):
+        """File thẻ đã có ba trang thường, đợt sau mới có MSNV: thêm ba trang MSNV, không đè sheet nào."""
+        _, so, _, _ = self.tao(_khong_msnv())
+        truoc = list(so.sheets)
+        self.assertNotIn("IN 1 dòng MSNV", truoc)
+        bo = du_lieu()
+        for l in bo.lop:
+            l.ngay = [d + timedelta(7) for d in l.ngay]
+        for h in bo.hoc_vien:
+            h.msnv = "007"
+        bo.so_qd = {k: (n + 50, d + timedelta(7)) for k, (n, d) in bo.so_qd.items()}
+        p, so, _, _ = self.tao(bo)
+        self.assertEqual(sorted(so.sheets), sorted(truoc + BA_MSNV))
+        self.assertEqual(len(set(so.sheets.values())), len(so.sheets))
+        self.assertIn('"MSNV: "', so.sheet("IN 2 dòng MSNV")._o(7)["B"].findtext(q("f")))
 
     def test_file_da_co(self):
         bo = du_lieu()

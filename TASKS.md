@@ -6,6 +6,14 @@
 - [ ] Gửi biểu mẫu nhóm 4, SCC
 - [ ] Mở hồ sơ app tạo bằng Excel, in thử trên phôi
 
+## Loại hồ sơ tùy chọn (docs/HO_SO_TUY_CHON.md)
+- [x] Xác nhận H1–H4 (31/12/2026)
+- [ ] Gửi mẫu thật (quyết định, sổ cấp số) khi có
+- [x] C1 Cấu hình loại hồ sơ (`sst/loai_ho_so.py`), bộ điền `{BIEN}` (`sst/dien_bien.py`)
+- [x] C2 Sổ cấp số, đánh số (`sst/so_cap.py`)
+- [ ] C3 Nhận loại mới từ file nhập, chia ngày, Làm nhanh
+- [ ] C4 Màn hình "Loại hồ sơ"
+
 ## Giai đoạn 1
 - [ ] T1.1 Fixture giả lập (sổ, file thẻ, file nhập) đánh dấu MOCK DATA; test không đọc `mau/` thật
 - [ ] T1.2 Thử cài Rust, MSVC Build Tools, WebView2 trên máy này

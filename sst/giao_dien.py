@@ -22,6 +22,7 @@ from .ten_cong_ty import tach_cong_ty
 from .lam_nhanh import LamNhanh
 from .lich_xem import MO, NHAT, VIEN
 from .nhap_buoi import NhapBuoi
+from .kiem_tra import thieu_thong_tin
 
 XANH, DAM, NGOC, NAVY = "#0077FF", "#0A5FD1", "#1FBFC4", "#0B2545"
 
@@ -278,7 +279,7 @@ class UngDung(tk.Tk):
                 return self.chon_nhom(tep)
             else:
                 bo = doc_file(tep)
-                loi = [str(x) for x in bo.loi if x.muc == "loi"]
+                loi = [str(x) for x in bo.loi if x.muc == "loi" or "ngày sinh" in x.thong_bao]
                 hoi = f"Công ty: {bo.cong_ty or 'chưa nhận ra, nhập ở bước sau'}\n"
                 hoi += f"Đọc được {len(bo.hoc_vien)} người, {len(bo.lop)} lớp."
                 if loi:
@@ -299,6 +300,11 @@ class UngDung(tk.Tk):
             self.phien = p
             self._luu_cai_dat(goc=goc)
             self.lam_moi()
+            thieu = thieu_thong_tin(p.bo)
+            if thieu:
+                messagebox.showwarning("File nhập thiếu thông tin", "\n\n".join(thieu) +
+                                       f"\n\nBổ sung trong {os.path.basename(tep)} (hoặc trên màn hình) "
+                                       "trước khi tạo hồ sơ.", parent=self)
         self.nen("Đang đọc file", lambda: P.Phien(goc, tep, self.cfg, self.lich_su), xong)
 
     def chon_nhom(self, tep=None):

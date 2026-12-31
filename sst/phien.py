@@ -17,7 +17,7 @@ from .quyet_dinh import duong_dan_qd
 from .tao_ho_so import tao_ho_so
 from .tinh_gio import co_the_tao_ho_so, gio_can, gio_hoc_vien, kiem_tra_buoi, thieu_gio
 from .xep_lich import xep_lich
-from .xlsx_va import So
+from .xlsx_va import So, doi_phong_file
 
 COT_LOP = (5, 6, 7, 8, 14, 15)
 CHU = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -63,7 +63,7 @@ def doc_dong_da_hoc(so, ngay, gio, lop, giang_vien, vang=""):
     return cac, khung, ma, chuan(giang_vien), {int(x) for x in re.findall(r"\d+", vang)}
 
 
-def chia_si_so(chu, tong, toi_da=150):
+def chia_si_so(chu, tong, toi_da=180):
     """Sĩ số người dùng gõ -> [sĩ số từng lớp]. '150, 150, 177' chia đúng như gõ; một số 'N' là chia đều, mỗi lớp
     không quá N."""
     so = [p for p in re.split(r"[,;+\s]+", chuan(chu)) if p]
@@ -122,13 +122,13 @@ class Phien:
     def de_xuat_tach(self, chia=None):
         """Lớp quá sĩ số: [(lớp, [(mã, [học viên])])]. Chia theo thứ tự danh sách; phần đầu giữ mã cũ.
         chia: {mã lớp: sĩ số người dùng gõ}; lớp không có trong đó thì chia đều theo sĩ số chuẩn."""
-        toi_da = self.cfg.get("si_so_ly_thuyet", 120)
+        toi_da = self.cfg.get("si_so_ly_thuyet", 180)
         da_dung, kq = {l.ma for l in self.bo.lop}, []
         for l in self.bo.lop:
             nguoi = [h for h in self.bo.hoc_vien if l.ma in h.lop]
             if len(nguoi) <= toi_da:
                 continue
-            si_so = chia_si_so((chia or {}).get(l.ma) or toi_da, len(nguoi), self.cfg.get("si_so_toi_da", 150))
+            si_so = chia_si_so((chia or {}).get(l.ma) or toi_da, len(nguoi), self.cfg.get("si_so_toi_da", 180))
             goc = {"44": f"N{l.nhom}", "25": f"HC{l.nhom}", "62": "DIEN", "SCC": "SCC"}[l.nghi_dinh]
             phan, dau = [], 0
             for i, n_nguoi in enumerate(si_so):
@@ -454,6 +454,7 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty="", bo=None
     if os.path.exists(dich):
         raise FileExistsError(f"Đã có {os.path.basename(dich)}.")
     wb.save(dich)
+    doi_phong_file(dich)
     return bo
 
 
@@ -477,3 +478,4 @@ def xuat_lich(bo, duong_dan):
     for o in ws[4]:
         o.font = openpyxl.styles.Font(bold=True)
     wb.save(duong_dan)
+    doi_phong_file(duong_dan)

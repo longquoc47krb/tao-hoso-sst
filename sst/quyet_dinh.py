@@ -3,8 +3,9 @@ import os
 import re
 from .co_ban import chuan, khoa, chu_ngay_sinh, ct_ngay_sinh
 from .cap_so import so_quyet_dinh
-from .ghi_du_lieu import (thu_muc_nghi_dinh, file_theo_doi, trang_theo_doi, TRANG_TINH, TRANG_THE, ngay_dai, ngay_ngan)
-from .xlsx_va import So
+from .ghi_du_lieu import (thu_muc_nghi_dinh, file_theo_doi, trang_theo_doi, TRANG_TINH, TRANG_THE, ngay_dai, ngay_ngan, ngay_nhom3)
+from .vua_chu import vua_chu
+from .xlsx_va import So, so_cot
 
 THANG = {"44": "HO SO HL THEO DOI THANG {t}", "25": "SO THEO DOI THANG {t}",
          "62": "HO SO DIEN THANG {t}", "SCC": "SO THEO DOI SCC THANG {t}"}
@@ -167,6 +168,22 @@ def _theo_lop(so, ten, ds, lop=lambda m: m.lop, so_nhom=None):
     return [(cac[ma], phan) for ma, phan in nhom.items()]
 
 
+def ten_sheet_the(noi_dung, da_co):
+    """'KTAT làm việc trên cao' -> 'N3 - Làm việc trên cao'. Tên sheet tối đa 31 ký tự, không trùng."""
+    chu = chuan(re.sub(r"[\[\]:*?/\\]", " ", noi_dung))
+    chu = re.sub(r"^ktat\s+", "", chu, flags=re.I)
+    goc = f"N3 - {chu[:1].upper()}{chu[1:]}"
+    co, i = {khoa(x) for x in da_co}, 1
+    while True:
+        duoi = f" ({i})" if i > 1 else ""
+        dai = 31 - len(duoi)
+        ten = goc if len(goc) <= dai else goc[:dai + 1].rsplit(" ", 1)[0][:dai]     # cắt ở ranh giới từ
+        ten = ten.rstrip(" ,.-'") + duoi
+        if khoa(ten) not in co:
+            return ten
+        i += 1
+
+
 # ---------- NĐ 44 ----------
 def _qd44(so, goc, bo, muc, dich, cfg):
     stt, ngay = bo.so_qd["44"]
@@ -252,13 +269,16 @@ def _qd44(so, goc, bo, muc, dich, cfg):
                     "D": (m.hv.ho_ten, _tra(k, o, rong, 2)), "E": (chu_ngay_sinh(m.hv.ngay_sinh), _ct_sinh(k, o, rong, 3)),
                     "F": (m.hv.chuc_vu, _tra(k, o, rong, 4)), "G": (f"{m.ky:%d/%m/%Y}", _tra(k, o, rong, 11)),
                     "H": (m.so_ghi, f'{o}&"/{m.ky.year}/TATLĐ"'),
-                    "I": (ngay_ngan(m.ngay), _tra(k, o, rong, 10))}))
+                    "I": (ngay_nhom3(m.ngay), _tra(k, o, rong, 10))}))
             _danh_sach(sh, 9, ("thu truong",), hang)
             sh.an_cot("C")
             sh.ghi(3, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(3, "A"))
             sh.ghi(5, "A", f"3. Giảng viên huấn luyện :  {_gv(ds)}", sh.kieu(5, "A"))
             sh.ghi(6, "A", f"4. Đối tượng huấn luyện : Nhóm 3 - {nd}", sh.kieu(6, "A"))
             sh.thay(1, "A", r"NĂM\s+(\d{4})", str(nam))
+
+        for ten_sheet, nd, _ in cac:             # tên sheet theo nội dung; lớp tách thêm số thứ tự
+            so.doi_ten(ten_sheet, ten_sheet_the(nd, so.sheets))
 
     # nhóm 4: ghi thẳng giá trị
     ds4 = [(h, l) for l in bo.lop if l.nghi_dinh == "44" and l.nhom == 4 for h in bo.hoc_vien if l.ma in h.lop]
@@ -391,7 +411,7 @@ def _qd62(so, goc, bo, muc, dich, cfg):
         so_dong = _danh_sach(sh, 8, ("thu truong",), hang)
         sh.an_cot("C")
         for r in so_dong:
-            sh.ghi(r, "K", sh.gia_tri(r, "K"), kieu_k, _tra(1, f"C{r}", rong, 5))
+            sh.ghi(r, "K", sh.gia_tri(r, "K"), kieu_k, _tra(1, f"C{r}", rong, 5) if sh.gia_tri(r, "K") else None)
         sh.ghi(7, "K", "Bậc an toàn", sh.kieu(7, "J"))
         sh.vua_trang_ngang()
         sh.ghi(3, "A", f"1. Đơn vị tổ chức huấn luyện : {bo.cong_ty}", sh.kieu(3, "A"),
@@ -522,6 +542,25 @@ def _qdscc(so, goc, bo, muc, dich, cfg):
     return [(_rel(dich, p), TRANG_TINH)]
 
 
+def _to_dong_thieu(so, ten, dong):
+    """dong: [hàng tiêu đề, các dòng danh sách] của một sheet. Tô dòng có ô đang hiện mà trống."""
+    if not dong:
+        return
+    sh = so.sheet(ten)
+    dau_de = {c: khoa(sh.gia_tri(dong[0], c)) for c in sh._o(dong[0]) if khoa(sh.gia_tri(dong[0], c))}
+    if not dau_de:
+        return
+    cuoi = max(dau_de, key=so_cot)
+    bo_qua = [c for c, t in dau_de.items() if t.startswith(("chu ki", "chu ky", "ghi chu"))]
+    gioi = [c for c, t in dau_de.items() if t.startswith("nam sinh (")]     # Nam / Nữ: chỉ một trong hai có chữ
+    cot = [c for c in dau_de if c not in bo_qua and c not in gioi]
+    for r in dong[1:]:
+        if sum(sh.gia_tri(r, c) not in (None, "") for c in sh._o(r)) < 2:  # dòng tên nhóm
+            continue
+        if so.thieu_o(ten, r, cot) or gioi and all(so.thieu_o(ten, r, [c]) for c in gioi):
+            so.to_dong(ten, r, cuoi, True)
+
+
 DUNG = {"44": _qd44, "25": _qd25, "62": _qd62, "SCC": _qdscc}
 
 
@@ -540,6 +579,8 @@ def dung_quyet_dinh(goc, bo, nd, muc, cfg, file_the=None, chi_gia_tri=False, thu
         lk, so.bo_calc = [], True
     for ten, phan in so.sheets.items():
         if phan in so.co_danh_sach:
+            vua_chu(so, ten, so.dong_ds.get(phan, ()))
+            _to_dong_thieu(so, ten, so.dong_ds.get(phan, ()))
             so.vung_in_theo_noi_dung(ten)
     so.dat_lien_ket(lk)
     so.don_chuoi()

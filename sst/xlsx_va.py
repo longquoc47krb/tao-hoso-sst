@@ -22,6 +22,45 @@ def q(t):
     return f"{{{NS}}}{t}"
 
 
+VANG = "FFFFFF00"
+PHONG = "Times New Roman"
+# không đổi: font ký hiệu, và font bảng mã cũ (.Vn, VNI) vì đổi font thì chữ thành ký tự rác
+GIU_PHONG = re.compile(r"(?i)\.vn|vni|vn-|symbol$|wingdings|webdings|marlett|mt extra")
+
+
+def _doi_phong(ten, xml):
+    """Mọi chữ trong một phần của file .xlsx dùng Times New Roman."""
+    doi = lambda m: m[0] if not m[2] or m[2].startswith("+") or GIU_PHONG.match(m[2]) else m[1] + PHONG + m[3]
+    s = xml.decode("utf-8")
+    s = re.sub(r'(<(?:\w+:)?(?:name|rFont) val=")([^"]*)(")', doi, s)
+    s = re.sub(r'(<a:(?:latin|ea|cs|sym) typeface=")([^"]*)(")', doi, s)
+    # đầu trang, chân trang: &"Arial,Bold". Chỉ trong headerFooter, vì công thức cũng có &"..."
+    s = re.sub(r"<(?:\w+:)?headerFooter\b.*?</(?:\w+:)?headerFooter>",
+               lambda k: re.sub(r'(&amp;(?:"|&quot;))(?!-)([^",&]+)((?:,[^"&]*)?(?:"|&quot;))', doi, k[0]),
+               s, flags=re.S)
+    if ten == "xl/styles.xml":                      # kiểu chữ không ghi tên font (file do openpyxl tạo)
+        def them(m):
+            than, t = m[2] or "", m[1] or ""           # tiền tố namespace
+            return m[0] if re.search(r"<(?:\w+:)?name\b", than) else \
+                f'<{t}font>{than}<{t}name val="{PHONG}"/></{t}font>'
+        s = re.sub(r"<(?:\w+:)?fonts\b.*?</(?:\w+:)?fonts>",
+                   lambda k: re.sub(r"<(\w+:)?font(?:\s*/>|>(.*?)</(?:\w+:)?font>)", them, k[0], flags=re.S),
+                   s, flags=re.S)
+    return s.encode("utf-8")
+
+
+def _co_chu(ten):
+    return ten.startswith("xl/") and ten.endswith(".xml") and "externalLink" not in ten
+
+
+def doi_phong_file(duong_dan):
+    """Đổi font cho file vừa tạo bằng openpyxl."""
+    with open(duong_dan, "rb") as f:
+        b = So(f.read()).luu()
+    with open(duong_dan, "wb") as f:
+        f.write(b)
+
+
 def so_cot(chu):
     n = 0
     for c in chu:
@@ -45,7 +84,9 @@ class So:
         self.bo_calc = False
         self.bo = set()         # phần bị bỏ khỏi file
         self.dem = 0
+        self.da_to = {}         # (style gốc, tô hay bỏ) -> style mới
         self.co_danh_sach = set()   # phần sheet có danh sách học viên, cần đặt vùng in
+        self.dong_ds = {}           # phần sheet -> các dòng danh sách vừa dựng
         wb = etree.fromstring(self.z.read("xl/workbook.xml"))
         rels = etree.fromstring(self.z.read("xl/_rels/workbook.xml.rels"))
         dich = {r.get("Id"): r.get("Target") for r in rels}
@@ -96,11 +137,26 @@ class So:
             v.attrib.pop("firstSheet", None)
         self.bo_calc = True
 
+    def doi_ten(self, cu, moi):
+        """Đổi tên sheet, kể cả công thức và vùng in đang trỏ tới tên cũ (tên có khoảng trắng nên luôn đặt trong nháy)."""
+        wb = self.cay("xl/workbook.xml")
+        next(s for s in wb.iter(q("sheet")) if s.get("name") == cu).set("name", moi)
+        self.sheets = {moi if t == cu else t: p for t, p in self.sheets.items()}
+        tu, sang = ("'" + t.replace("'", "''") + "'!" for t in (cu, moi))
+        for e in [*wb.iter(q("definedName")),
+                  *(f for p in self.sheets.values() for f in self.cay(p).iter(q("f")))]:
+            if e.text and tu in e.text:
+                e.text = e.text.replace(tu, sang)
+
     def nhan_sheet(self, nguon, moi):
         """Nhân đôi một sheet (kể cả hình vẽ), đặt ngay sau sheet nguồn."""
         wb, rels, _ = self._cay_goi()
         phan = self.sheets[nguon]
+        da_co = set(self.z.namelist()) | set(self.sua)
+        ma_da_co = {r.get("Id") for r in rels}
         self.dem += 1
+        while f"rIdApp{self.dem}" in ma_da_co or any(x.endswith(f"/app{self.dem}.xml") for x in da_co):
+            self.dem += 1
         phan_moi = f"xl/worksheets/app{self.dem}.xml"
         goc = copy.deepcopy(self.cay(phan))
         rels_cu = phan.replace("worksheets/", "worksheets/_rels/") + ".rels"
@@ -227,6 +283,36 @@ class So:
         xfs.append(xf)
         xfs.set("count", str(len(xfs)))
         return str(len(xfs) - 1)
+
+    def to_dong(self, ten, r, cot_cuoi, vang):
+        """Dòng thiếu thông tin: tô vàng từ cột A tới cot_cuoi. vang=False: bỏ màu vàng đã tô trước đó."""
+        sh = self.sheet(ten)
+        st = self.cay("xl/styles.xml")
+        for i in range(1, so_cot(cot_cuoi) + 1):
+            cot = (chr(64 + (i - 1) // 26) if i > 26 else "") + chr(65 + (i - 1) % 26)
+            goc = sh.kieu(r, cot)
+            xf = st.find(q("cellXfs"))[int(goc or 0)]
+            fg = st.find(q("fills"))[int(xf.get("fillId") or 0)].find(f".//{q('fgColor')}")
+            dang_vang = fg is not None and fg.get("rgb") == VANG
+            if vang == dang_vang:
+                continue
+            if (goc, vang) not in self.da_to:
+                if vang:
+                    self.da_to[goc, vang] = self.kieu_moi(goc, nen=VANG)
+                else:
+                    moi = self.kieu_moi(goc)
+                    st.find(q("cellXfs"))[int(moi)].set("fillId", "0")
+                    self.da_to[goc, vang] = moi
+            sh.dat_kieu(r, cot, self.da_to[goc, vang])
+
+    def thieu_o(self, ten, r, cac_cot):
+        """Trong các cột này có ô nào đang hiện (cột không ẩn) mà để trống không."""
+        sh = self.sheet(ten)
+        cols = sh.goc.find(q("cols"))
+        an = [(int(c.get("min")), int(c.get("max"))) for c in (cols if cols is not None else ())
+              if c.get("hidden") in ("1", "true")]
+        return any(not str(sh.gia_tri(r, c) if sh.gia_tri(r, c) is not None else "").strip()
+                   for c in cac_cot if not any(a <= so_cot(c) <= b for a, b in an))
 
     def cao_dong(self, ten, r, cao):
         row = self.sheet(ten)._dong(r)
@@ -384,10 +470,11 @@ class So:
                     b = self.z.read(it)
                     if self.bo_calc and ten in ("[Content_Types].xml", "xl/_rels/workbook.xml.rels"):
                         b = re.sub(rb"<(Override|Relationship)\b[^>]*calcChain[^>]*/>", b"", b)
-                zo.writestr(it, b)
+                zo.writestr(it, _doi_phong(ten, b) if _co_chu(ten) else b)
             for ten, cay in self.sua.items():
                 if ten not in cu and ten not in self.bo:
-                    zo.writestr(ten, etree.tostring(cay, xml_declaration=True, encoding="UTF-8", standalone=True))
+                    b = etree.tostring(cay, xml_declaration=True, encoding="UTF-8", standalone=True)
+                    zo.writestr(ten, _doi_phong(ten, b) if _co_chu(ten) else b)
         return ra.getvalue()
 
 
@@ -477,11 +564,13 @@ class Sheet:
             dong_mau = int(mau.get("r"))
             dat(copy.deepcopy(mau), r)
             for cot, (v, ct) in gia.items():
-                self.ghi(r, cot, v, self.kieu(r, cot), ct)
+                # không có dữ liệu thì để trống thật: công thức tra cứu không có giá trị sẽ hiện #N/A
+                self.ghi(r, cot, v, self.kieu(r, cot), None if v in (None, "") else ct)
             for c1, c2 in gop_mau.get(dong_mau, []):
                 etree.SubElement(mg, q("mergeCell"), ref=f"{c1}{r}:{c2}{r}")
             so_dong.append(r)
             r += 1
+        self.so.dong_ds.setdefault(self.phan, []).extend([dau - 1, *so_dong])    # kể cả hàng tiêu đề
         doi = r + 1 - chan if cuoi else 0
         for r_cu, e in cuoi:
             dat(e, r_cu + doi)

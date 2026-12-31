@@ -338,7 +338,7 @@ class LamNhanh(ttk.Frame):
         if not ds:
             self.khung_tach.pack_forget()
             return
-        chuan_, tran = self.app.cfg.get("si_so_ly_thuyet", 120), self.app.cfg.get("si_so_toi_da", 150)
+        chuan_, tran = self.app.cfg.get("si_so_ly_thuyet", 120), self.app.cfg.get("si_so_toi_da", 180)
         self.l_tach.config(text=f"Lớp quá {chuan_} học viên. Sửa sĩ số từng lớp nếu cần (tối đa {tran} người/lớp), "
                                 "ví dụ 150, 150, 100. Gõ một số (như 150) để app chia đều.")
         for r, (l, phan) in enumerate(ds):

@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 import openpyxl
 from .co_ban import (BoDuLieu, HocVien, LopHoc, BuoiHoc, chuan, khoa, doc_cccd,
-                     doc_ngay, doc_ngay_sinh, doc_cac_ngay, doc_gio,
+                     doc_ngay, doc_ngay_sinh, doc_cac_ngay, doc_gio, bao_ngay_sinh_la,
                      chu_cong_ty, chu_ho_ten)
 from .ten_cong_ty import doan, gon, theo_nhan, cong_ty_sheet, cot_cong_ty, cua_nguoi
 
@@ -201,6 +201,7 @@ def _hoc_vien(bo, ws):
         h = HocVien(stt, chuan(_o(ws, r, 2)), dong=r)
         h.gioi_tinh = chuan(_o(ws, r, 3))
         h.ngay_sinh = doc_ngay_sinh(_o(ws, r, 4))
+        bao_ngay_sinh_la(bo, h.ho_ten, _o(ws, r, 4), ws.title, r)
         h.cccd = doc_cccd(_o(ws, r, 5))
         h.quoc_tich = chuan(_o(ws, r, 6)) or "Việt Nam"
         h.chuc_vu = chuan(_o(ws, r, 7))
@@ -261,7 +262,7 @@ def _noi_dung(s):
 def _mot_sheet(ws, dau, cong_ty):
     bo = BoDuLieu(cong_ty=chuan(cong_ty))
     cot = lambda *k: next((i for i, t in enumerate(dau) if any(x in t for x in k)), None)
-    c = {"ten": cot("ho va ten"), "msnv": cot("msnv"), "ns": cot("ngay sinh"), "cv": cot("chuc vu"),
+    c = {"ten": cot("ho va ten"), "msnv": cot("msnv"), "ns": cot("ngay sinh", "nam sinh"), "cv": cot("chuc vu"),
          "nd": cot("noi dung"), "nh": cot("ngay hoc"), "gv": cot("giang vien"), "bac": cot("bac"),
          "lt": cot("ly thuyet"), "th": cot("thuc hanh"), "gt": cot("gioi tinh"), "cc": cot("cccd", "cmnd", "ho chieu"),
          "dv": cot("don vi", "cong ty")}
@@ -300,7 +301,8 @@ def _mot_sheet(ws, dau, cong_ty):
             lop[kl] = LopHoc(ma, ndinh, nhom, noi_dung, ngay, giang_vien=[gv] if gv else [],
                              loai=loai, doi_tuong_scc=dt, dong=r)
             bo.lop.append(lop[kl])
-        ns = doc_ngay(v("ns"))
+        ns = doc_ngay_sinh(v("ns"))
+        bao_ngay_sinh_la(bo, ten, v("ns"), ws.title, r)
         cccd = doc_cccd(v("cc"))
         cty = cua_nguoi(dong[c_ct] if c_ct is not None and c_ct < len(dong) else "", v("dv"), "")
         kn = (khoa(ten), ns, cccd, gon(cty))
@@ -373,6 +375,7 @@ def _khach(wb, ten, duong_dan=""):
                 lop[kl] = LopHoc(f"N{nhom}-{dem[nhom]:02d}", "44", nhom, noi_dung, loai=loai, dong=r)
                 bo.lop.append(lop[kl])
             ns = doc_ngay_sinh(v("ns"))
+            bao_ngay_sinh_la(bo, hoten, v("ns"), ws.title, r)
             cccd = doc_cccd(v("cc"))
             cty = cua_nguoi(dong[c_ct] if c_ct is not None and c_ct < len(dong) else "", v("dv"), ct_sheet)
             if dau_trang:          # chỉ lấy đầu trang của sheet có học viên

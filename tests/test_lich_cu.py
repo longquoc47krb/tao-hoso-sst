@@ -17,7 +17,7 @@ class LichCu(unittest.TestCase):
         cn.title = "So theo doi cap chung nhan"
         cn["A5"] = "3. Giảng viên huấn luyện : GV A, GV B"
         cn["B8"], cn["D9"], cn["H9"] = "Nhóm 1 : Người làm công tác quản lý", "Người 1", "14,15/12/2026"
-        the = wb.create_sheet("So theo doi Cap The")
+        the = wb.create_sheet("N3 - Hàn")
         the["A5"], the["A6"] = "3. Giảng viên huấn luyện :  GV C", "4. Đối tượng huấn luyện : Nhóm 3 - Hàn"
         the["D9"], the["I9"] = "Người 2", "16-18/12/2026"
         the["D10"], the["I10"] = "Người 3", "21/12/2026"

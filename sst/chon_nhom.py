@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import openpyxl
-from .co_ban import BoDuLieu, HocVien, LopHoc, chu_ho_ten, chuan, khoa, doc_cccd, doc_ngay_sinh
+from .co_ban import BoDuLieu, HocVien, LopHoc, chu_ho_ten, chuan, khoa, doc_cccd, doc_ngay_sinh, bao_ngay_sinh_la
 from .doc_file import _dau_trang, _ghi_cong_ty, _mo_xls, _noi_dung, _so
 from .mau_nhap import NOI_DUNG
 from .ten_cong_ty import cong_ty_sheet, cot_cong_ty, cua_nguoi, doan, gon, trong_cau
@@ -275,6 +275,7 @@ def lap_bo(luoi, cau_hinh, loai="Lần đầu", duong_dan="", moi_sheet=False):
                 cac_lop.append(lop[k])
             if not cac_lop:
                 continue
+            bao_ngay_sinh_la(bo, ten, v("ns"), sheet, r)
             _them(bo, HocVien(0, chu_ho_ten(ten), doc_ngay_sinh(v("ns")), chuan(v("gt")), doc_cccd(v("cccd")),
                               chuan(v("qt")) or "Việt Nam", chuan(v("cv")), chuan(v("dv")), chuan(v("msnv")),
                               bac_dien=chuan(v("bac")), dong=r,

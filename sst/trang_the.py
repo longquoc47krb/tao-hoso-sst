@@ -1,4 +1,4 @@
-"""Các trang in thẻ an toàn nhóm 3: nội dung 1, 2, 3 dòng; trang nào cũng có hàng MSNV và khớp vị trí với bìa."""
+"""Các trang in thẻ an toàn nhóm 3: nội dung 1, 2, 3 dòng, có bản thêm hàng MSNV; trang nào cũng khớp vị trí với bìa."""
 import ctypes
 import re
 
@@ -7,7 +7,8 @@ from .xlsx_va import q
 
 BIA, TRANG_THE = "Bìa (ccty) (2)", "Thong tin cap the"
 MAU_IN = "IN  2 dongMSNV"
-TRANG_IN = {n: f"IN {n} dòng" for n in (1, 2, 3)}
+TRANG_IN = {n: f"IN {n} dòng" for n in (1, 2, 3)}             # không in MSNV
+TRANG_MSNV = {n: f"IN {n} dòng MSNV" for n in (1, 2, 3)}       # thêm hàng MSNV, chỉ khi danh sách có MSNV
 COT_MSNV, VUNG = "P", "A:P"                 # cột L của file thẻ là người phụ trách nên MSNV để cột riêng
 THE = (6, 26, 46)                           # dòng họ tên của ba hàng thẻ trong trang mẫu
 KHOANG = (0, 280.5, 559.5)                  # khoảng cách ba hàng thẻ trên bìa (điểm)
@@ -24,14 +25,23 @@ def co_so(o_so):
     return f"COUNTIFS('{TRANG_THE}'!$A:$A,{o_so},'{TRANG_THE}'!$B:$B,\"?*\")=0"
 
 
+def co_msnv(so):
+    """File thẻ có người ghi MSNV (cột riêng của app)."""
+    if TRANG_THE not in so.sheets:
+        return False
+    sh = so.sheet(TRANG_THE)
+    return any(str(sh.gia_tri(r, COT_MSNV) or "").strip() for r in sh.hang if r >= 16)
+
+
 def can_trang_in(so, so_dau):
-    """File thẻ chưa có ba trang in, hoặc bìa đang trỏ số khác."""
+    """File thẻ chưa có đủ trang in, hoặc bìa đang trỏ số khác."""
     return BIA in so.sheets and (_kieu_cu(so) or TRANG_IN[1] not in so.sheets and MAU_IN in so.sheets
+                                 or TRANG_IN[1] in so.sheets and TRANG_MSNV[1] not in so.sheets and co_msnv(so)
                                  or TRANG_IN[1] in so.sheets and so.sheet(BIA).gia_tri(7, "F") != so_dau)
 
 
 def dung_trang_in(so, so_dau, moi=True):
-    """Để file thẻ của công ty có đủ ba trang in, bắt đầu từ thẻ số so_dau. moi: file vừa tạo từ mẫu, bỏ các
+    """Để file thẻ của công ty có đủ ba trang in (thêm ba trang MSNV nếu có MSNV), bắt đầu từ thẻ số so_dau. moi: file vừa tạo từ mẫu, bỏ các
     trang in cũ của mẫu; file đã có thì giữ nguyên trang cũ. Trả câu nhắc nếu không thêm được, '' nếu xong."""
     if BIA not in so.sheets or (MAU_IN not in so.sheets and TRANG_IN[1] not in so.sheets):
         return "file thẻ này khác mẫu nên không thêm được sheet in 1, 2, 3 dòng; in bằng sheet sẵn có."
@@ -41,31 +51,36 @@ def dung_trang_in(so, so_dau, moi=True):
         m = re.search(r'"&(F\d+)&"', ct)
         if m and "COUNTIFS" not in ct:
             bia.ghi(r, c, None, bia.kieu(r, c), f'IF({co_so(m[1])},"",{ct})')
-    if TRANG_IN[1] not in so.sheets:
-        cu = [n for n in so.sheets if n.upper().startswith("IN ")]
-        co_lai = {}
-        for n, ten in reversed(TRANG_IN.items()):
-            so.nhan_sheet(MAU_IN, ten)
-            _mot_trang(so, ten, n, co_lai)
-        for n in cu if moi else ():
-            so.xoa_sheet(n)
+    msnv = co_msnv(so)
+    moi_trang = TRANG_IN[1] not in so.sheets
+    them_msnv = msnv and TRANG_MSNV[1] not in so.sheets
+    cu = [n for n in so.sheets if n.upper().startswith("IN ")] if moi_trang else []
+    co_lai = {}
+    for bo, co, can in ((TRANG_MSNV, True, them_msnv), (TRANG_IN, False, moi_trang)):
+        for n in (3, 2, 1) if can else ():
+            so.nhan_sheet(MAU_IN if MAU_IN in so.sheets else TRANG_IN[n], bo[n])
+            _mot_trang(so, bo[n], n, co_lai, co)
+    if not moi_trang and (them_msnv or _kieu_cu(so)):       # trang không MSNV đã có: viết lại hàng đầu
+        _sua_dong_dau(so, TRANG_IN, False)
+    for n in cu if moi else ():
+        so.xoa_sheet(n)
+    if moi_trang or them_msnv:
         con = list(so.sheets)
         dau = [n for n in con if n.startswith("Bìa")]
-        so.sap_sheet(dau + list(TRANG_IN.values()) + [n for n in con if n not in dau and n not in TRANG_IN.values()])
-    elif _kieu_cu(so):
-        _sua_dong_dau(so)
+        trang = [t for bo in (TRANG_IN, TRANG_MSNV) for t in bo.values() if t in con]
+        so.sap_sheet(dau + trang + [n for n in con if n not in dau and n not in trang])
     so.tinh_lai_khi_mo()
     return ""
 
 
-def _dong_dau(o):
-    """Công thức bốn dòng đầu thẻ số ở ô o. Không có MSNV thì hàng trống nằm trên họ tên,
-    để công việc luôn sát "Đã hoàn thành khóa huấn luyện"."""
+def _dong_dau(o, msnv):
+    """Công thức bốn dòng đầu thẻ số ở ô o. msnv: trang có hàng MSNV. Không in MSNV thì hàng trống nằm
+    trên họ tên, để công việc luôn sát "Đã hoàn thành khóa huấn luyện"."""
     tra = lambda cot: f"VLOOKUP({o},'{TRANG_THE}'!{VUNG},{cot},FALSE)"
     neu = lambda ct: f'IF({co_so(o)},"",{ct})'
     ma, ten = f'{tra(16)}&""', f'"Họ và Tên : "&{tra(2)}'
-    return [neu(f'IF({ma}="","",{ten})'), neu(f'IF({ma}="",{ten},"MSNV: "&{ma})'),
-            neu(f'"Ngày Sinh : "&{ct_ngay_sinh(tra(3))}'), neu(f'"Công Việc : "&{tra(4)}')]
+    dau = [neu(f'IF({ma}="","",{ten})'), neu(f'IF({ma}="",{ten},"MSNV: "&{ma})')] if msnv else ['""', neu(ten)]
+    return dau + [neu(f'"Ngày Sinh : "&{ct_ngay_sinh(tra(3))}'), neu(f'"Công Việc : "&{tra(4)}')]
 
 
 def _kieu_cu(so):
@@ -76,18 +91,18 @@ def _kieu_cu(so):
     return "Họ và Tên" in ct and ",16,FALSE)" not in ct
 
 
-def _sua_dong_dau(so):
-    for ten in TRANG_IN.values():
+def _sua_dong_dau(so, bo, msnv):
+    for ten in bo.values():
         if ten not in so.sheets:
             continue
         sh = so.sheet(ten)
         for r0 in THE:
             for c, o in zip("BCD", (f"F{r0}", f"F{r0 + 2}", f"F{r0 + 3}")):
-                for r, ct in enumerate(_dong_dau(o), r0):
+                for r, ct in enumerate(_dong_dau(o, msnv), r0):
                     sh.ghi(r, c, None, sh.kieu(r, c), ct)
 
 
-def _mot_trang(so, ten, n, co_lai):
+def _mot_trang(so, ten, n, co_lai, msnv):
     sh = so.sheet(ten)
 
     def dat(r, c, ct, co=True):
@@ -102,7 +117,7 @@ def _mot_trang(so, ten, n, co_lai):
         for c, o in zip("BCD", (f"F{r0}", f"F{r0 + 2}", f"F{r0 + 3}")):
             tra = lambda cot: f"VLOOKUP({o},'{TRANG_THE}'!{VUNG},{cot},FALSE)"
             neu = lambda ct: f'IF({co_so(o)},"",{ct})'
-            for r, ct in enumerate(_dong_dau(o), r0):
+            for r, ct in enumerate(_dong_dau(o, msnv), r0):
                 dat(r, c, ct)
             dat(r0 + 4, c, neu('"Đã hoàn thành khóa huấn luyện :"'))
             dat(r0 + 5, c, neu(tra(5)), n == 1)

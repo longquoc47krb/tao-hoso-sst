@@ -63,7 +63,10 @@ def khoa_nguoi(h):
 
 
 def doc_ngay_sinh(v):
-    """Ngày sinh đầy đủ (date) hoặc chỉ năm sinh (int). None nếu trống/sai."""
+    """Ngày sinh đầy đủ (date) hoặc chỉ năm sinh (int). None nếu trống/sai. Năm 2 số thì không đoán."""
+    if isinstance(v, str):               # "'1990", "Năm 1990", "SN: 1990", "1990.", "12 / 05 / 1990"
+        v = re.sub(r"^['’\s]*(?:(?:năm sinh|năm|sn|ns)\s*[:.]?\s*)?|[\s.,]+$", "", chuan(v), flags=re.I)
+        v = re.sub(r"\s*([/.\-])\s*", r"\1", v)
     d = doc_ngay(v)
     if d:
         if d.year == 1905:          # gõ năm (vd 1989) vào ô định dạng ngày
@@ -75,6 +78,13 @@ def doc_ngay_sinh(v):
     if isinstance(v, float) and v.is_integer():
         s = str(int(v))
     return int(s) if re.fullmatch(r"(19|20)\d\d", s) else None
+
+
+def bao_ngay_sinh_la(bo, ten, v, sheet, dong):
+    """Ô ngày sinh có chữ mà không đọc được: nhắc, không tự đoán."""
+    if chuan(v) and not doc_ngay_sinh(v):
+        bo.bao("canhbao", f"{ten}: ngày sinh '{chuan(v)}' không đọc được, đang để trống.", sheet, dong,
+               "Ghi dd/mm/yyyy hoặc năm đủ 4 số")
 
 
 def chu_ngay_sinh(v):

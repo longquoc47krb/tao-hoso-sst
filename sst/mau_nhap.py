@@ -5,6 +5,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter as L
+from .xlsx_va import doi_phong_file
 
 NAVY, XANH = "0B2545", "0A5FD1"
 VIEN = Border(*[Side("thin", "BFC8D6")] * 4)
@@ -216,5 +217,6 @@ def tao(thu_muc, file_cu=None):
                     "Du_lieu_gia_nhap_noi_bo.xlsx": noi_bo(nd, GIANG_VIEN, True),
                     "Mau_danh_sach_hoc_vien_SST_co_MSNV.xlsx": khach(nd)}.items():
         wb.save(os.path.join(thu_muc, ten))
+        doi_phong_file(os.path.join(thu_muc, ten))
 
 

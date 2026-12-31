@@ -44,6 +44,8 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_luu=None, so_bat_dau=None, chon_file_the
     the44 = [m for m in kh.muc if m.loai == "the44"]
     if the44:
         trang, qua = goi_y_trang([f"Nhóm 3 - {m.lop.noi_dung}" for m in the44])
+        if any(m.hv.msnv for m in kh.muc if m.loai == "the44"):
+            trang += " MSNV"
         if not any("khác mẫu" in c for c in kh.canh_bao):
             canh_bao.append(f"In thẻ nhóm 3 từ {os.path.basename(the)}: mặt trước sheet '{BIA}', mặt sau sheet '{trang}'.")
         canh_bao += [f"Nội dung dài quá 3 dòng, in thẻ sẽ mất chữ, hãy rút gọn: {nd_}" for nd_ in qua]

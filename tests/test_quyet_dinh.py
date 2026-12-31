@@ -3,8 +3,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 import openpyxl
 from test_ghi import du_lieu, CFG, MAU
-from sst.co_ban import LopHoc, HocVien
-from sst.quyet_dinh import dung_quyet_dinh
+from sst.co_ban import LopHoc, HocVien, doc_cac_ngay
+from sst.ghi_du_lieu import ngay_nhom3
+from sst.quyet_dinh import dung_quyet_dinh, ten_sheet_the
 from sst.tao_ho_so import tao_ho_so
 from datetime import date
 
@@ -67,7 +68,7 @@ class QuyetDinh(unittest.TestCase):
         p, wb, gt = self.tao("44", bo)
         self.assertEqual(os.path.basename(p), "QĐ-01- 12 CÔNG TY TNHH THỬ NGHIỆM XYZ.xlsx")
         self.assertEqual(wb.sheetnames, ["trang bia", "trang bia (2)", "Quyết Định", "So theo doi Cap Chung nhan (3)",
-                                         "So theo doi Cap The", "So theo doi Cap The (2)", "So theo doi - Nhom 4 ",
+                                         "N3 - Làm việc trên cao", "N3 - Hàn, cắt kim loại", "So theo doi - Nhom 4 ",
                                          "GHI CHÚ"])
         cn = wb["So theo doi Cap Chung nhan (3)"]
         self.assertEqual((cn["C9"].value, cn["C10"].value), (101, 102))
@@ -77,8 +78,25 @@ class QuyetDinh(unittest.TestCase):
                          ["Người Thử Một", "Người Thử Hai", "1988", "101/N1/2026"])
         self.assertIn("Số: 01-12/QĐ-CNKQHL", gt["Quyết Định"]["A2"].value)
         self.assertIn("học viên của CÔNG TY TNHH THỬ NGHIỆM XYZ đã", gt["Quyết Định"]["A7"].value)
-        self.assertIn("Người Thử Hai", o(gt["So theo doi Cap The"]))
-        self.assertNotIn("Người Thử Hai", o(gt["So theo doi Cap The (2)"]))
+        self.assertIn("Người Thử Hai", o(gt["N3 - Làm việc trên cao"]))
+        self.assertNotIn("Người Thử Hai", o(gt["N3 - Hàn, cắt kim loại"]))
+
+    def test_ngay_nhom_3(self):
+        d = lambda *ng: [date(2026, 12, x) for x in ng]
+        self.assertEqual(ngay_nhom3(d(23, 24, 26)), "23,24 và 26/12/2026")
+        self.assertEqual(ngay_nhom3(d(23, 24)), "23,24/12/2026")
+        self.assertEqual(ngay_nhom3(d(23, 24, 25)), "23-25/12/2026")
+        self.assertEqual(ngay_nhom3([date(2026, 11, 28), date(2026, 11, 30), date(2026, 12, 2)]),
+                         "28,30/11/2026 và 02/12/2026")
+        self.assertEqual(doc_cac_ngay("23,24 và 26/12/2026"), d(23, 24, 26))
+
+    def test_ten_sheet_the(self):
+        self.assertEqual(ten_sheet_the("KTAT làm việc trên cao", []), "N3 - Làm việc trên cao")
+        dai = "KTAT làm việc trong không gian hạn chế"
+        ten = ten_sheet_the(dai, [])
+        self.assertEqual(ten, "N3 - Làm việc trong không gian")
+        self.assertEqual(ten_sheet_the(dai, [ten]), "N3 - Làm việc trong không (2)")
+        self.assertEqual(ten_sheet_the("Hàn/cắt: [bồn]", []), "N3 - Hàn cắt bồn")
 
     def test_lop_tach_moi_lop_mot_sheet(self):
         for nd in ("44", "25", "62", "SCC"):

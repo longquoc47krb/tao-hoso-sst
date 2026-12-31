@@ -48,7 +48,7 @@ def doc_lich_cu(duong_dan):
                     nhom = int(dau[1])
                 elif nhom and ws.cell(r, 4).value:
                     them(ws, "44", ws.cell(r, 8).value, nhom)
-        elif ten.startswith("so theo doi cap the"):
+        elif ten.startswith(("so theo doi cap the", "n3 - ")):
             nhom3 = re.search(r"nhom 3\s*-\s*", khoa(ws["A6"].value))
             for r in dong:
                 if not ws.cell(r, 4).value:
