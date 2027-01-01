@@ -238,6 +238,8 @@ def co_the_tao_ho_so(bo, cfg, luc, lich_khac=()):
     """(được hay không, danh sách lỗi/cảnh báo)."""
     ds = list(bo.loi) + kiem_tra_buoi(bo, cfg, luc, lich_khac) + kiem_tra_lop_chi_co_ngay(bo, cfg, luc.date()) \
         + kiem_tra_trung_ngay(bo, cfg)
+    if not bo.phu_trach:
+        ds.append(Loi("loi", "Chưa nhập người phụ trách."))
     for hv, lop, co, can in thieu_gio(bo, cfg, luc):
         ds.append(Loi("loi", f"{hv.ho_ten} - lớp {lop.ma}: đã học {co:g}/{can:g} giờ, thiếu {can - co:g} giờ."))
     return not any(x.muc == "loi" for x in ds), ds

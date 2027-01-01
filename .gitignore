@@ -20,3 +20,6 @@ cau_hinh.json
 
 # Bộ thử nghiệm sinh bởi cong_cu/tao_thu_nghiem.py (có bản sao biểu mẫu thật)
 thu_nghiem/
+
+# Loại hồ sơ tùy chọn: có tên công ty và giá trị thật
+loai_ho_so.json

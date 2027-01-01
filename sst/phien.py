@@ -11,12 +11,13 @@ from .an_toan import ghi_nhieu_file
 from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa, chu_cong_ty, chu_ngay_sinh
 from .doc_file import doc_file
 from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, trang_theo_doi, vi_tri
+from .mau_nhap import TOI_DA_LOP, TOI_DA_NGUOI
 from .lich_su import lich_giang_vien, luu_lich
 from .quyet_dinh import duong_dan_qd
 from .tao_ho_so import tao_ho_so
 from .tinh_gio import co_the_tao_ho_so, gio_can, gio_hoc_vien, kiem_tra_buoi, thieu_gio
 from .xep_lich import xep_lich
-from .xlsx_va import So
+from .xlsx_va import So, doi_phong_file
 
 COT_LOP = (5, 6, 7, 8, 14, 15)
 CHU = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -62,6 +63,24 @@ def doc_dong_da_hoc(so, ngay, gio, lop, giang_vien, vang=""):
     return cac, khung, ma, chuan(giang_vien), {int(x) for x in re.findall(r"\d+", vang)}
 
 
+def chia_si_so(chu, tong, toi_da=180):
+    """Sĩ số người dùng gõ -> [sĩ số từng lớp]. '150, 150, 177' chia đúng như gõ; một số 'N' là chia đều, mỗi lớp
+    không quá N."""
+    so = [p for p in re.split(r"[,;+\s]+", chuan(chu)) if p]
+    if not so or not all(p.isdigit() and int(p) > 0 for p in so):
+        raise ValueError(f"Sĩ số '{chu}' không đọc được. Ví dụ: 150, 150, 100")
+    so = [int(p) for p in so]
+    if max(so) > toi_da:
+        raise ValueError(f"Mỗi lớp tối đa {toi_da} người, đang gõ {max(so)}.")
+    if len(so) == 1:
+        k = -(-tong // so[0])
+        moi, du = divmod(tong, k)
+        return [moi + (i < du) for i in range(k)]
+    if sum(so) != tong:
+        raise ValueError(f"Tổng các lớp là {sum(so)}, danh sách có {tong} người.")
+    return so
+
+
 class Phien:
     def __init__(self, goc, file_nhap, cfg, lich_su=None):
         self.goc, self.file_nhap, self.cfg = goc, file_nhap, cfg
@@ -98,6 +117,69 @@ class Phien:
 
     def nghi_dinh_co(self):
         return [n for n in ("44", "25", "62", "SCC") if any(l.nghi_dinh == n for l in self.bo.lop)]
+
+    # ---------- tách lớp ----------
+    def de_xuat_tach(self, chia=None):
+        """Lớp quá sĩ số: [(lớp, [(mã, [học viên])])]. Chia theo thứ tự danh sách; phần đầu giữ mã cũ.
+        chia: {mã lớp: sĩ số người dùng gõ}; lớp không có trong đó thì chia đều theo sĩ số chuẩn."""
+        toi_da = self.cfg.get("si_so_ly_thuyet", 180)
+        da_dung, kq = {l.ma for l in self.bo.lop}, []
+        for l in self.bo.lop:
+            nguoi = [h for h in self.bo.hoc_vien if l.ma in h.lop]
+            if len(nguoi) <= toi_da:
+                continue
+            si_so = chia_si_so((chia or {}).get(l.ma) or toi_da, len(nguoi), self.cfg.get("si_so_toi_da", 180))
+            goc = {"44": f"N{l.nhom}", "25": f"HC{l.nhom}", "62": "DIEN", "SCC": "SCC"}[l.nghi_dinh]
+            phan, dau = [], 0
+            for i, n_nguoi in enumerate(si_so):
+                ma = l.ma
+                if i:
+                    n = 1
+                    while (ma := f"{goc}-{n:02d}") in da_dung:
+                        n += 1
+                    da_dung.add(ma)
+                cuoi = dau + n_nguoi
+                phan.append((ma, nguoi[dau:cuoi]))
+                dau = cuoi
+            kq.append((l, phan))
+        return kq
+
+    def tach_lop(self, chia=None):
+        """Ghi đề xuất tách vào file nhập: thêm dòng ở LỚP HỌC (chép dòng lớp gốc), đổi mã lớp ở HỌC VIÊN.
+        Trả {mã mới: mã lớp gốc}."""
+        ds = [(l, phan) for l, phan in self.de_xuat_tach(chia) if len(phan) > 1]
+        if not ds:
+            return {}
+        if self.sua_lich:
+            raise ValueError("Lịch đang sửa chưa lưu. Bấm Lưu lịch trước.")
+        co_buoi = [l.ma for l, _ in ds if any(l.ma in b.lop for b in self.bo.buoi)]
+        if co_buoi:
+            raise ValueError(f"Lớp {', '.join(co_buoi)} đã có buổi ở sheet BUỔI HỌC, app không biết ai học buổi nào. "
+                             "Hãy tách trong file nhập.")
+        if len(self.bo.lop) + sum(len(phan) - 1 for _, phan in ds) > TOI_DA_LOP:
+            raise ValueError(f"Tách xong sẽ quá {TOI_DA_LOP} lớp. Hãy tách file.")
+        goc = {ma: l.ma for l, phan in ds for ma, _ in phan[1:]}
+
+        def sua(so, sheet):
+            lh, hv = sheet("lop hoc"), sheet("hoc vien")
+            dong = lh.dong_cuoi("A", 6) + 1
+            cot = next(c for c in CHU[16:] if khoa(lh.gia_tri(4, c)) in ("", "tach tu lop"))
+            lh.ghi(4, cot, "Tách từ lớp", lh.kieu(4, "P"))
+            for l, phan in ds:
+                lh.ghi(l.dong, cot, l.tach or l.ma, lh.kieu(l.dong, "A"))
+                for ma, nguoi in phan[1:]:
+                    for c in CHU:       # chép cả dấu "Tách từ lớp" vừa ghi ở dòng gốc
+                        v = ma if c == "A" else lh.gia_tri(l.dong, c)
+                        if v is not None:
+                            lh.ghi(dong, c, v, lh.kieu(l.dong, c))
+                    dong += 1
+                    for h in nguoi:
+                        for c in "JKLMNO":
+                            if chuan(hv.gia_tri(h.dong, c)).upper() == l.ma:
+                                hv.ghi(h.dong, c, ma, hv.kieu(h.dong, c))
+        self._ghi_file_nhap(sua)
+        self.nap()
+        return goc
 
     # ---------- lịch ----------
     def xep(self, tu, den, khung, ngay_nghi=(), luc=None, xep_lai=False, **tuy_chon):
@@ -353,8 +435,9 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty="", bo=None
     wb = noi_bo(nd, list(giang_vien))
     ct, lh, hv = wb["CÔNG TY"], wb["LỚP HỌC"], wb["HỌC VIÊN"]
     ct["B4"], ct["B12"] = bo.cong_ty, bo.dia_chi
-    if len(bo.lop) > 35 or len(bo.hoc_vien) > 500:
-        raise ValueError("Danh sách quá lớn (tối đa 35 lớp, 500 người). Hãy tách file.")
+    if len(bo.lop) > TOI_DA_LOP or len(bo.hoc_vien) > TOI_DA_NGUOI:
+        raise ValueError(f"Danh sách có {len(bo.lop)} lớp, {len(bo.hoc_vien)} người, vượt giới hạn "
+                         f"{TOI_DA_LOP} lớp, {TOI_DA_NGUOI} người. Hãy tách file.")
     for r, l in enumerate(bo.lop, 6):
         for c, v in ((1, l.ma), (2, l.nhom or None), (3, l.noi_dung or None), (13, l.loai),
                      (14, l.nghi_dinh), (15, l.doi_tuong_scc or None)):
@@ -371,6 +454,7 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty="", bo=None
     if os.path.exists(dich):
         raise FileExistsError(f"Đã có {os.path.basename(dich)}.")
     wb.save(dich)
+    doi_phong_file(dich)
     return bo
 
 
@@ -394,3 +478,4 @@ def xuat_lich(bo, duong_dan):
     for o in ws[4]:
         o.font = openpyxl.styles.Font(bold=True)
     wb.save(duong_dan)
+    doi_phong_file(duong_dan)

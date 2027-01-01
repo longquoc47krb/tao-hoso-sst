@@ -12,6 +12,49 @@ KHUNG = [(time(7, 30), time(11, 30)), (time(13, 0), time(17, 0))]
 TEN = "Người Giả Định"
 
 
+class TachLop(unittest.TestCase):
+    """MOCK DATA."""
+    def setUp(self):
+        self.tam = tempfile.mkdtemp()
+        self.tep = os.path.join(self.tam, "nhap.xlsx")
+
+    def tearDown(self):
+        shutil.rmtree(self.tam)
+
+    def _phien(self, so_nguoi):
+        wb = noi_bo([], ["GV A"])
+        lh, hv = wb["LỚP HỌC"], wb["HỌC VIÊN"]
+        wb["CÔNG TY"]["B4"] = "CÔNG TY TNHH GIẢ"
+        for c, v in {"A": "N1", "B": 1, "F": "14,15/12/2026", "H": "GV A", "M": "Định kỳ"}.items():
+            lh[c + "6"] = v
+        for i in range(so_nguoi):
+            for c, v in {"B": f"Người Giả {i}", "C": "Nam", "D": "02/01/1990", "G": "Công nhân", "J": "N1"}.items():
+                hv[f"{c}{6 + i}"] = v
+        wb.save(self.tep)
+        return P.Phien(self.tam, self.tep, CFG, os.path.join(self.tam, "ls.json"))
+
+    def test_dung_120_thi_khong_tach(self):
+        self.assertEqual(self._phien(120).de_xuat_tach(), [])
+
+    def test_tach_deu_va_ghi_vao_file(self):
+        p = self._phien(241)
+        self.assertEqual([(m, len(n)) for m, n in p.de_xuat_tach()[0][1]],
+                         [("N1", 81), ("N1-01", 80), ("N1-02", 80)])
+        self.assertEqual(p.tach_lop(), {"N1-01": "N1", "N1-02": "N1"})
+        self.assertEqual([sum(l.ma in h.lop for h in p.bo.hoc_vien) for l in p.bo.lop], [81, 80, 80])
+        self.assertEqual({(l.nhom, l.loai, tuple(l.ngay), tuple(l.giang_vien)) for l in p.bo.lop},
+                         {(1, "Định kỳ", (date(2026, 12, 14), date(2026, 12, 15)), ("GV A",))})
+        self.assertEqual({l.tach for l in p.bo.lop}, {"N1"})
+        self.assertEqual(p.de_xuat_tach(), [])
+
+    def test_lop_da_co_buoi_hoc_thi_khong_tu_tach(self):
+        p = self._phien(121)
+        p.them_buoi(["N1"], date(2026, 12, 14), time(7, 30), time(11, 30), "GV A")
+        p.sua_lich = False
+        with self.assertRaises(ValueError):
+            p.tach_lop()
+
+
 @unittest.skipUnless(os.path.isdir(os.path.join(MAU, "HO SO HUAN LUYEN")), "không có thư mục mau")
 class LuongGiaoDien(unittest.TestCase):
     def setUp(self):

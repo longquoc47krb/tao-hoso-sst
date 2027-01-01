@@ -27,6 +27,7 @@ def buoi(ngay, ma, gio=8, gv="GV A", tt="Đã học", tu=8, **kw):
 
 
 def bo(lops, hvs, buois=(), **kw):
+    kw.setdefault("phu_trach", "Phụ trách mẫu")
     return BoDuLieu(cong_ty=kw.pop("cong_ty", "CTY A"), lop=list(lops), hoc_vien=list(hvs), buoi=list(buois), **kw)
 
 
@@ -149,6 +150,12 @@ class Trung(unittest.TestCase):
         b = bo([lop("N6", nhom=6)], [nguoi(1, "N6")], [buoi(28, ["N6"], 4, tt="Dự kiến")])
         self.assertFalse(co_the_tao_ho_so(b, CFG, NAY)[0])
 
+    def test_thieu_phu_trach_thi_khoa(self):
+        b = bo([lop("N6", nhom=6)], [nguoi(1, "N6")], [buoi(1, ["N6"], 4)], phu_trach="")
+        duoc, ds = co_the_tao_ho_so(b, CFG, NAY)
+        self.assertFalse(duoc)
+        self.assertEqual(loi(ds), ["Chưa nhập người phụ trách."])
+
     def test_du_gio_thi_mo(self):
         b = bo([lop("N6", nhom=6)], [nguoi(1, "N6")], [buoi(1, ["N6"], 4)])
         self.assertTrue(co_the_tao_ho_so(b, CFG, NAY)[0])
@@ -228,6 +235,7 @@ class DocFile(unittest.TestCase):
         wb = openpyxl.Workbook()
         ct = wb.active; ct.title = "CÔNG TY"
         ct["B4"], ct["B6"], ct["B7"] = "CTY VÍ DỤ", 1, datetime(2026, 12, 20)
+        ct["B9"] = "Phụ trách mẫu"
         lh = wb.create_sheet("LỚP HỌC")
         lh.append([]); 
         for c, v in enumerate(["N6", 6, None, None, None, None, None, "GV A"], 1):

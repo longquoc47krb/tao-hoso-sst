@@ -6,7 +6,7 @@ App Windows lập hồ sơ **sau** huấn luyện an toàn (NĐ44, NĐ25, NĐ62,
 
 - Chạy: `.venv\Scripts\pythonw app.py`
 - Test: `.venv/Scripts/python -m pytest -q` (khoảng 6 phút)
-- Đóng gói: `.venv/Scripts/python -m PyInstaller --noconfirm --onefile --windowed --name SST-HoSo --add-data "cau_hinh.json;." --add-data "phong_chu;phong_chu" app.py`
+- Đóng gói: `.venv/Scripts/python -m PyInstaller --noconfirm --onefile --windowed --name SST-HoSo --icon bieu_tuong/app.ico --add-data "bieu_tuong;bieu_tuong" --add-data "cau_hinh.json;." --add-data "phong_chu;phong_chu" app.py`
 - File nguồn dùng CRLF.
 
 ## Bắt buộc

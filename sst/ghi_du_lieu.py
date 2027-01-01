@@ -10,6 +10,7 @@ from .an_toan import ghi_nhieu_file
 from .cap_so import so_ke_tiep, dang_ghi
 from .co_ban import chuan, chu_ngay_sinh, ct_ngay_sinh, doc_cac_ngay, doc_ngay_sinh, khoa
 from .trang_the import COT_MSNV, TRANG_THE, can_trang_in, dung_trang_in
+from .vua_chu import vua_chu
 from .xlsx_va import So
 
 TRANG_TINH = "Thong tin cap chung Nhan"
@@ -34,16 +35,33 @@ def ngay_dai(ds):
 
 
 def ngay_ngan(ds):
-    ds = sorted(set(ds))
-    if len(ds) > 2 and len({(d.year, d.month) for d in ds}) == 1 and (ds[-1] - ds[0]).days == len(ds) - 1:
-        return f"{ds[0]:%d}-{ds[-1]:%d/%m/%Y}"
-    nhom = []
-    for d in ds:
-        if nhom and (nhom[-1][-1].month, nhom[-1][-1].year) == (d.month, d.year):
-            nhom[-1].append(d)
+    """'19-25,28/12/2026'. Từ 3 ngày học liền nhau thì viết khoảng; nghỉ Chủ nhật ở giữa vẫn là liền nhau
+    (đọc lại bằng doc_cac_ngay, khoảng 'a-b' không tính Chủ nhật ở giữa)."""
+    nhom = []                                # mỗi tháng một nhóm, mỗi nhóm gồm các đợt liền nhau
+    for d in sorted(set(ds)):
+        if not nhom or (nhom[-1][-1][-1].month, nhom[-1][-1][-1].year) != (d.month, d.year):
+            nhom.append([[d]])
+            continue
+        truoc = nhom[-1][-1][-1]
+        ke = truoc + timedelta(1)
+        if ke.weekday() == 6 and ke != d:
+            ke += timedelta(1)
+        # có học Chủ nhật thì ghi riêng ngày đó, không gộp vào khoảng
+        if d == ke and d.weekday() != 6 and truoc.weekday() != 6:
+            nhom[-1][-1].append(d)
         else:
-            nhom.append([d])
-    return ",".join(",".join(f"{d:%d}" for d in g) + f"/{g[0]:%m/%Y}" for g in nhom)
+            nhom[-1].append([d])
+    viet = lambda dot: [f"{dot[0]:%d}-{dot[-1]:%d}"] if len(dot) > 2 else [f"{d:%d}" for d in dot]
+    return ",".join(",".join(x for dot in g for x in viet(dot)) + f"/{g[0][0]:%m/%Y}" for g in nhom)
+
+
+def ngay_nhom3(ds):
+    """Nhóm 3 từ ba ngày rời: '23,24 và 26/12/2026'."""
+    chu = ngay_ngan(ds)
+    if len(set(ds)) < 3 or "," not in chu:
+        return chu
+    truoc, _, cuoi = chu.rpartition(",")
+    return f"{truoc} và {cuoi}"
 
 
 def ky_chu(d):
@@ -58,8 +76,12 @@ def het_han(tu, nam):
     return moc - timedelta(1)
 
 
-def thoi_han(tu, nam):
-    return f"Từ ngày {tu:%d/%m/%Y} đến ngày {het_han(tu, nam):%d/%m/%Y}"
+def thoi_han(tu, nam, cung_ngay=False):
+    """cung_ngay: đến đúng ngày, tháng đó của năm hết hạn; không thì lùi một ngày."""
+    den = het_han(tu, nam) + timedelta(1 if cung_ngay else 0)
+    if cung_ngay and (tu.month, tu.day) == (2, 29):
+        den = date(tu.year + nam, 2, 28) if den.month == 3 else den
+    return f"Từ ngày {tu:%d/%m/%Y} đến ngày {den:%d/%m/%Y}"
 
 
 # ---------- hồ sơ cần cấp ----------
@@ -262,9 +284,13 @@ VI_TRI = {"cn44": (5, "J"), "cn25": (5, "I"), "scc": (4, "J"), "the44": (16, "I"
 DEN, XAM = "FF000000", "FFBFBFBF"
 
 
+def _cot_cuoi(loai, chung):
+    return "Q" if chung else {"cn44": "M", "cn25": "M", "scc": "O", "the44": COT_MSNV, "the62": "J"}[loai]
+
+
 def _hang_phan_cach(so, sh, r, loai, chung, mau=DEN):
     """Hàng trống tô màu: đen ngăn đợt mới với dữ liệu cũ, xám ngăn các nội dung thẻ nhóm 3."""
-    cuoi = "Q" if chung else {"cn44": "M", "cn25": "M", "scc": "O", "the44": COT_MSNV, "the62": "J"}[loai]
+    cuoi = _cot_cuoi(loai, chung)
     den = {}
     for c in map(chr, range(ord("A"), ord(cuoi) + 1)):
         goc = sh.kieu(r, c)
@@ -305,7 +331,7 @@ def _gia_tri(m, bo, cfg, nguoi_pt, chung=False):
             if h.msnv:
                 cc["N"] = str(h.msnv)
         return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
-                "H": dai, "I": thoi_han(m.ky, han), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
+                "H": dai, "I": thoi_han(m.ky, han, cung_ngay=True), "J": ky_chu(m.ky), "K": h.quoc_tich, "L": ngan, "M": m.ky}
     if m.loai == "cn25":
         return {**cc, "A": m.so, "B": h.ho_ten, "C": h.gioi_tinh, "D": sinh, "E": h.chuc_vu, "G": h.don_vi,
                 "H": dai, "I": ky_chu(m.ky), "J": nguoi_pt, "K": date.today(), "L": h.quoc_tich,
@@ -316,6 +342,9 @@ def _gia_tri(m, bo, cfg, nguoi_pt, chung=False):
                 "L": dai, "M": m.ky, "O": ", ".join(l.giang_vien)}
     if m.loai == "the44":
         han = cfg["nhom_44"]["3"]["han_nam"]
+        ngan = ngay_nhom3(m.ngay)
+        if "," in dai:                                   # ngày không liền nhau
+            dai = ngan
         return {"A": m.so, "B": h.ho_ten, "C": sinh, "D": h.chuc_vu, "E": f"Nhóm 3 - {l.noi_dung}",
                 "F": h.don_vi, "G": dai, "H": f"Thẻ có giá trị đến ngày {het_han(m.ky, han):%d/%m/%Y}",
                 "I": f"Ngày {m.ky:%d} tháng {m.ky:%m} năm {m.ky:%Y}", "J": ngan, "K": f"{m.ky:%d/%m/%Y}",
@@ -545,6 +574,14 @@ def chuan_bi(goc, bo, nghi_dinh, cfg, so_bat_dau=None, chon_file_the=None, nguoi
         mo.setdefault(p, (so, None if mau else cu))
         if loai == "the44":
             the44.append((so, [ds[i] for i in moi] or ds, bool(mau), os.path.basename(p)))
+        vua_chu(so, trang, [r for r, _ in dong_ghi])
+        for i, r in sua + dong_moi:
+            cot = set(TIEU_DE[loai][1])
+            if not any(x.msnv for x in bo.hoc_vien):       # cả danh sách không dùng MSNV thì không tính
+                cot -= {c for c, t in TIEU_DE[loai][1].items() if t == "msnv"}
+            elif chung or loai == "the44":
+                cot.add("N" if chung else COT_MSNV)
+            so.to_dong(trang, r, _cot_cuoi(loai, chung), so.thieu_o(trang, r, cot))
         kh.ghi_chu.append((p, trang, dong_ghi))
     for so, ds, la_moi, ten_file in the44:                 # in thẻ thẳng từ file này: đủ trang in 1, 2, 3 dòng
         nhac = dung_trang_in(so, min(m.so for m in ds), la_moi)

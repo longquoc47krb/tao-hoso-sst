@@ -18,6 +18,7 @@ Các con số trong `cau_hinh.mau.json` chưa được kiểm tra với văn b�
 - Giờ NĐ25, NĐ62, SCC: theo cấu hình. **[code]**
 - Tối đa 8 giờ/ngày/người; khung 7:30–11:30, 13:00–17:00. **[chốt]**
 - Một buổi ghép tối đa 6 lớp, 120 người. **[chốt]**
+- Lớp trên 120 học viên: app đề xuất tách đều theo thứ tự danh sách, mỗi lớp không quá 120; người dùng bấm mới tách. Lớp đã có buổi học thì không tự tách. Trong file quyết định, mỗi lớp tách (cột "Tách từ lớp" ở sheet LỚP HỌC) có sheet sổ riêng.
 
 ## Định tuyến file
 
@@ -39,6 +40,7 @@ Tên công ty gần giống file đã có (tương đồng ≥ 0,8 sau khi bỏ 
 - Nhận diện: số CCCD, mã nhân viên, họ tên, ngày sinh, công ty. Chỉ trùng họ tên mà khác năm sinh: không tính là trùng.
 - CCCD/hộ chiếu: giữ đầy đủ, không che, ghi vào cột CCCD của hồ sơ; giữ dạng chữ để không mất số 0 đầu. Không ghi vào log, không đưa vào repo. **[chốt]**
 - Ngày học: không đề xuất vào Chủ nhật, ngày lễ. Dữ liệu nhập có ngày đó thì cảnh báo, không tự sửa. **[chốt]**
+- Cột Ngày huấn luyện viết gọn: từ 3 ngày học liền nhau thành khoảng trong cùng tháng, nghỉ Chủ nhật ở giữa vẫn tính liền (19,21,22,23,24,25/12/2026 → 19-25/12/2026). Khoảng viết bằng `-` không tính Chủ nhật ở giữa. Ngày lễ ở giữa thì không gộp. **[chốt 30/12/2026]**
 
 ## Giảng viên
 
@@ -68,6 +70,7 @@ Giữ số cũ, sao lưu rồi ghi đè. **[chốt, code]** Số đã hủy khô
 - Ngày sinh luôn ghi dạng chữ: đủ ngày thì dd/mm/yyyy, chỉ có năm thì giữ năm.
 - Nội dung nhóm 3 chọn trong danh sách hoặc nhập tay.
 - Họ tên viết hoa chữ cái đầu mỗi từ.
+- Cột Thời hạn trong sổ chứng nhận NĐ44 nhóm 1, 2, 5, 6 ghi đến đúng ngày ký của năm hết hạn: ký 02/10/2026, hạn 2 năm → `Từ ngày 02/10/2026 đến ngày 02/10/2028`. **[chốt 30/12/2026]**
 - Ghi thêm đợt mới vào file theo dõi chứng nhận hoặc file thẻ: chừa một hàng trống tô đen ngăn với dữ liệu cũ. Thẻ nhóm 3 nhiều nội dung: học viên cùng nội dung nằm liền nhau, số liền nhau, giữa hai nội dung có một hàng trống tô xám. Tạo lại hồ sơ cũ thì không thêm hàng.
 - Ngày quyết định: app đề xuất một ngày chung cho mọi loại hồ sơ của công ty trong file, là hôm sau ngày học cuối cùng của tất cả các lớp; gặp Chủ nhật hoặc ngày lễ thì lấy ngày làm việc kế tiếp. Sửa tay được, nhưng không nhận Chủ nhật, ngày lễ. **[chốt 27/12/2026]**
 - Số quyết định: mỗi loại hồ sơ một dãy, đếm lại từ 1 mỗi tháng. App quét tên file `QĐ <số>-<tháng>` trong thư mục loại hồ sơ đó và đề xuất số nối tiếp của tháng; không lấp số khuyết. Số cách dãy hơn 10 (ví dụ 59 rồi 100) coi là số đứng riêng, app bỏ qua và báo ra. Sửa tay được. **[chốt 27/12/2026]**

@@ -7,10 +7,10 @@ import hashlib
 import json
 import re
 import openpyxl
-from .co_ban import BoDuLieu, HocVien, LopHoc, chu_ho_ten, chuan, khoa, doc_cccd, doc_ngay_sinh
+from .co_ban import BoDuLieu, HocVien, LopHoc, chu_ho_ten, chuan, khoa, doc_cccd, doc_ngay_sinh, bao_ngay_sinh_la
 from .doc_file import _dau_trang, _ghi_cong_ty, _mo_xls, _noi_dung, _so
 from .mau_nhap import NOI_DUNG
-from .ten_cong_ty import doan
+from .ten_cong_ty import cong_ty_sheet, cot_cong_ty, cua_nguoi, doan, gon, trong_cau
 
 BO_QUA = "— bỏ qua —"
 N3_THEO_COT = "ATVSLĐ nhóm 3 – theo cột nội dung"
@@ -206,11 +206,12 @@ def _khong_dat(nd, v):
     return bool(diem) and any((d := _so(v(k))) is not None and d < diem[1] for k in diem[0])
 
 
-def lap_bo(luoi, cau_hinh, loai="Lần đầu", duong_dan=""):
+def lap_bo(luoi, cau_hinh, loai="Lần đầu", duong_dan="", moi_sheet=False):
     """cau_hinh: {sheet: {"kieu": cách chia, "dong": dòng tiêu đề, "cot": {khóa: cột},
                           "nhom": nhãn                                  (kiểu 'sheet'),
                           "cot_nhom": cột, "gia_tri": {giá trị: nhãn}   (kiểu 'cot'),
                           "danh_dau": {cột: nhãn}                       (kiểu 'matran')}}
+    moi_sheet: mỗi sheet là một công ty, sheet không ghi tên công ty thì lấy tên sheet.
     Trả (BoDuLieu, [dòng bị bỏ qua: (sheet, số dòng, họ tên, lý do)]). Việc cần xem lại nằm ở bo.loi."""
     bo, bo_qua, lop, dem, dau_sheet = BoDuLieu(), [], {}, {}, []
     for sheet, ch in cau_hinh.items():
@@ -229,6 +230,12 @@ def lap_bo(luoi, cau_hinh, loai="Lần đầu", duong_dan=""):
         _ghi_cong_ty(bo, _dau_trang(luoi[sheet][:ch["dong"]]), sheet)
         dau_sheet.append(luoi[sheet][:ch["dong"]])
         td = tieu_de_cot(luoi[sheet], ch["dong"])
+        c_ct, dt_sheet = cot_cong_ty(td), _dau_trang(luoi[sheet][:ch["dong"]])
+        ct_sheet = cong_ty_sheet(dt_sheet, luoi[sheet][:ch["dong"]])
+        if moi_sheet:
+            ct_sheet = ct_sheet or trong_cau(sheet) or chuan(sheet)
+        if ct_sheet and dt_sheet.get("dia_chi"):
+            bo.dia_chi_ct.setdefault(gon(ct_sheet), dt_sheet["dia_chi"])
         for r, v, hang in _dong_du_lieu(luoi[sheet], ch["dong"], cot):
             o = lambda c: hang[c] if c < len(hang) else None
             ten = chuan(v("ten"))
@@ -268,9 +275,11 @@ def lap_bo(luoi, cau_hinh, loai="Lần đầu", duong_dan=""):
                 cac_lop.append(lop[k])
             if not cac_lop:
                 continue
+            bao_ngay_sinh_la(bo, ten, v("ns"), sheet, r)
             _them(bo, HocVien(0, chu_ho_ten(ten), doc_ngay_sinh(v("ns")), chuan(v("gt")), doc_cccd(v("cccd")),
                               chuan(v("qt")) or "Việt Nam", chuan(v("cv")), chuan(v("dv")), chuan(v("msnv")),
-                              bac_dien=chuan(v("bac")), dong=r),
+                              bac_dien=chuan(v("bac")), dong=r,
+                              cty=cua_nguoi(o(c_ct) if c_ct is not None else "", v("dv"), ct_sheet)),
                   [l.ma for l in cac_lop], sheet)
     doan(bo, dau_sheet, duong_dan)
     bo.lop = [l for l in lop.values() if any(l.ma in h.lop for h in bo.hoc_vien)]
@@ -284,6 +293,8 @@ def _them(bo, moi, ma, sheet=""):
         if khoa(h.ho_ten) != khoa(moi.ho_ten):
             continue
         if any(a and b and a != b for a, b in ((h.cccd, moi.cccd), (h.msnv, moi.msnv), (h.ngay_sinh, moi.ngay_sinh))):
+            continue
+        if h.cty and moi.cty and gon(h.cty) != gon(moi.cty):     # hai công ty: mỗi bên một hồ sơ
             continue
         chac = any(a and a == b for a, b in ((h.cccd, moi.cccd), (h.msnv, moi.msnv), (h.ngay_sinh, moi.ngay_sinh)))
         if not chac:

@@ -5,6 +5,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from . import chon_nhom as C
 from .co_ban import chu_cong_ty, chuan
+from .ten_cong_ty import tach_cong_ty
 from .lich_xem import MO, NAVY, NHAT, KhungCuon
 
 KIEU = {"sheet": "Cả sheet một nhóm", "cot": "Theo cột ghi nhóm", "matran": "Ma trận đánh dấu",
@@ -45,6 +46,10 @@ class HopChonNhom(tk.Toplevel):
         ttk.Button(duoi, text="Tiếp tục", style="Chinh.TButton", command=lambda: app.thu(self.xong)).pack(side="right")
         ttk.Button(duoi, text="Hủy", command=self.destroy).pack(side="right", padx=8)
         ttk.Label(duoi, text="Người không ghi Lần đầu / Định kỳ thì tính là").pack(side="left")
+        self.v_moi_sheet = tk.BooleanVar(value=False)
+        if len(self.luoi) > 1:
+            ttk.Checkbutton(self, text="Mỗi sheet là một công ty (sheet không ghi tên công ty thì lấy tên sheet)",
+                            variable=self.v_moi_sheet, padding=(16, 0)).pack(side="bottom", anchor="w")
         self.v_loai = tk.StringVar(value="Lần đầu")
         ttk.Combobox(duoi, textvariable=self.v_loai, values=["Lần đầu", "Định kỳ", "Huấn luyện lại"],
                      state="readonly", width=16).pack(side="left", padx=8)
@@ -236,7 +241,7 @@ class HopChonNhom(tk.Toplevel):
     # ---------- xong ----------
     def xong(self):
         self.doi_dong()
-        bo, bo_qua = C.lap_bo(self.luoi, self.ch, self.v_loai.get(), self.duong_dan)
+        bo, bo_qua = C.lap_bo(self.luoi, self.ch, self.v_loai.get(), self.duong_dan, self.v_moi_sheet.get())
         if not bo.hoc_vien:
             raise ValueError("Chưa có ai được xếp vào nhóm. Kiểm tra cột Họ và tên và nhóm đã chọn.")
         chu = [f"Công ty: {chu_cong_ty(bo.cong_ty) or 'chưa nhận ra, nhập ở bước sau'}",
@@ -248,10 +253,17 @@ class HopChonNhom(tk.Toplevel):
             chu += [f"  {s} dòng {r}: {t} ({ly})" for s, r, t, ly in bo_qua[:10]]
             if len(bo_qua) > 10:
                 chu.append(f"  … và {len(bo_qua) - 10} dòng nữa")
-        if bo.loi:
-            chu += ["", "XEM LẠI:"] + [f"  {x}" for x in bo.loi[:8]]
-            if len(bo.loi) > 8:
-                chu.append(f"  … và {len(bo.loi) - 8} mục nữa")
+        cac = tach_cong_ty(bo)
+        loi = bo.loi
+        if cac:
+            chu[0] = f"Danh sách có {len(cac)} công ty, mỗi công ty một bộ hồ sơ riêng:"
+            chu[1:1] = [f"  {t}: {len(b.hoc_vien)} người" for t, b in cac[:12]] + \
+                       ([f"  … và {len(cac) - 12} công ty nữa"] if len(cac) > 12 else []) + [""]
+            loi = [x for x in bo.loi if "Tên công ty" not in str(x) and "tên công ty" not in str(x)]
+        if loi:
+            chu += ["", "XEM LẠI:"] + [f"  {x}" for x in loi[:8]]
+            if len(loi) > 8:
+                chu.append(f"  … và {len(loi) - 8} mục nữa")
         sot = [f"{s} ({n} người)" for s, ch in self.ch.items() if ch["kieu"] == "bo"
                and (n := C.so_nguoi(self.luoi[s], ch["dong"], ch["cot"]))]
         if sot:

@@ -67,6 +67,46 @@ def kiem_tra_du_lieu(bo):
     return bo
 
 
+# trường của học viên: (tên, thiếu?(người, file có dùng MSNV, người học điện))
+TRUONG_HV = (("họ tên", lambda h, m, d: not h.ho_ten), ("ngày sinh", lambda h, m, d: not h.ngay_sinh),
+             ("giới tính", lambda h, m, d: not h.gioi_tinh), ("chức vụ", lambda h, m, d: not h.chuc_vu),
+             ("số CCCD", lambda h, m, d: not h.cccd), ("MSNV", lambda h, m, d: m and not h.msnv),
+             ("lớp/nhóm", lambda h, m, d: not h.lop),
+             ("bậc an toàn điện", lambda h, m, d: d and not h.bac_dien))
+
+
+def thieu_thong_tin(bo, toi_da=6):
+    """Các trường còn để trống trong file vừa mở, mỗi trường một dòng, để báo người dùng ngay. Không chặn gì."""
+    ra = []
+    cong_ty = [ten for ten, v in (("tên công ty", bo.cong_ty), ("địa chỉ", bo.dia_chi), ("số GCT", bo.gct),
+                                  ("người phụ trách", bo.phu_trach)) if not v]
+    if cong_ty:
+        ra.append("Công ty: thiếu " + ", ".join(cong_ty) + ".")
+
+    def liet_ke(ds, chu):
+        ten = ", ".join(chu(x) for x in ds[:toi_da])
+        return ten + (f" và {len(ds) - toi_da} mục khác" if len(ds) > toi_da else "")
+
+    cua_lop = {l.ma: l for l in bo.lop}
+    dien = lambda h: any(m in cua_lop and cua_lop[m].nghi_dinh == "62" for m in h.lop)
+    co_msnv = any(h.msnv for h in bo.hoc_vien)
+    for ten, thieu in TRUONG_HV:
+        ds = [h for h in bo.hoc_vien if thieu(h, co_msnv, dien(h))]
+        if ds:
+            ra.append(f"Thiếu {ten}: {len(ds)}/{len(bo.hoc_vien)} người - "
+                      + liet_ke(ds, lambda h: f"dòng {h.dong} {h.ho_ten}".strip()) + ".")
+    for ten, thieu in (("ngày học", lambda l: not l.ngay and not any(l.ma in b.lop for b in bo.buoi)),
+                       ("giảng viên", lambda l: not l.giang_vien
+                        and not any(l.ma in b.lop and b.giang_vien for b in bo.buoi))):
+        ds = [l for l in bo.lop if thieu(l)]
+        if ds:
+            ra.append(f"Thiếu {ten}: lớp " + liet_ke(ds, lambda l: l.ma) + ".")
+    if not bo.hoc_vien:
+        ra.append("Không đọc được học viên nào.")
+    la = [x for x in bo.loi if x.muc == "loi" or "ngày sinh" in x.thong_bao]
+    return ra + [f"Không đọc được: {x}" for x in la[:toi_da]]
+
+
 def tim_trung(bo):
     """Học viên nghi trùng trong danh sách: [(lý do, chắc chắn?, [học viên])]. Chỉ báo, không tự gộp hay xóa."""
     def nhom(khoa_cua):
