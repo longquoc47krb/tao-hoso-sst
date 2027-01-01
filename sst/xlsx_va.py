@@ -68,6 +68,10 @@ def so_cot(chu):
     return n
 
 
+def chu_cot(n):
+    return (chu_cot((n - 1) // 26) if n > 26 else "") + chr(65 + (n - 1) % 26)
+
+
 def _duong_lien_ket(p):
     """Đường dẫn liên kết ngoài theo cách Excel ghi: chỉ mã hóa ký tự ASCII đặc biệt, chữ có dấu để nguyên.
     Mã hóa cả chữ có dấu (%C3%94...) thì Excel đọc nguyên văn thành tên file và không tìm thấy."""
@@ -78,6 +82,8 @@ def _duong_lien_ket(p):
 
 
 class So:
+    giu_phong = False           # True: giữ nguyên phông chữ của file
+
     def __init__(self, du_lieu):
         self.z = zipfile.ZipFile(io.BytesIO(du_lieu))
         self.sua = {}           # tên phần -> cây XML đã mở
@@ -451,6 +457,7 @@ class So:
         return self.sua[phan]
 
     def luu(self):
+        doi_phong = (lambda ten, b: b) if self.giu_phong else _doi_phong
         if self.bo_calc:
             for ten in ("[Content_Types].xml", "xl/_rels/workbook.xml.rels"):
                 if ten in self.sua:
@@ -470,11 +477,11 @@ class So:
                     b = self.z.read(it)
                     if self.bo_calc and ten in ("[Content_Types].xml", "xl/_rels/workbook.xml.rels"):
                         b = re.sub(rb"<(Override|Relationship)\b[^>]*calcChain[^>]*/>", b"", b)
-                zo.writestr(it, _doi_phong(ten, b) if _co_chu(ten) else b)
+                zo.writestr(it, doi_phong(ten, b) if _co_chu(ten) else b)
             for ten, cay in self.sua.items():
                 if ten not in cu and ten not in self.bo:
                     b = etree.tostring(cay, xml_declaration=True, encoding="UTF-8", standalone=True)
-                    zo.writestr(ten, _doi_phong(ten, b) if _co_chu(ten) else b)
+                    zo.writestr(ten, doi_phong(ten, b) if _co_chu(ten) else b)
         return ra.getvalue()
 
 
@@ -522,6 +529,16 @@ class Sheet:
             if r >= tu_dong and any(khoa(self.gia_tri(r, c)).startswith(t) for c in self._o(r) for t in tu):
                 return r
         return None
+
+    def la_hang_dem(self, r):
+        """Hàng trống, không kẻ khung: khoảng cách sẵn có giữa bảng và phần ký tên."""
+        if r not in self.hang:
+            return True
+        st = self.so.cay("xl/styles.xml")
+        xfs, ke = st.find(q("cellXfs")), st.find(q("borders"))
+        return not any(self.gia_tri(r, c) not in (None, "") or o.find(q("f")) is not None
+                       or any(canh.get("style") for canh in ke[int(xfs[int(o.get("s") or 0)].get("borderId") or 0)])
+                       for c, o in self._o(r).items())
 
     def mau_hang(self, r):
         e = copy.deepcopy(self.hang[r])
@@ -571,7 +588,7 @@ class Sheet:
             so_dong.append(r)
             r += 1
         self.so.dong_ds.setdefault(self.phan, []).extend([dau - 1, *so_dong])    # kể cả hàng tiêu đề
-        doi = r + 1 - chan if cuoi else 0
+        doi = r - chan if cuoi else 0              # phần ký tên cách bảng đúng như mẫu
         for r_cu, e in cuoi:
             dat(e, r_cu + doi)
         for m, c1, r1, c2, r2 in gop:
@@ -640,6 +657,60 @@ class Sheet:
             cols.append(moi)
         else:
             sau.addprevious(moi)
+
+    def chen_cot(self, cot, rong):
+        """Chèn một cột trống trước `cot`, như Insert trong Excel: ô, ô gộp, độ rộng, hình vẽ dời sang phải; ô mới
+        lấy định dạng của cột bên phải. Không sửa công thức: chỉ dùng khi không công thức nào trỏ tới cột bị dời."""
+        n = so_cot(cot)
+        sang = lambda m: (chu_cot(so_cot(m[1]) + 1) if so_cot(m[1]) >= n else m[1]) + m[2]
+        doi = lambda ref: re.sub(r"([A-Z]+)(\d+)", sang, ref)
+        for r, row in self.hang.items():
+            for c in row.findall(q("c")):
+                if so_cot(re.match(r"[A-Z]+", c.get("r"))[0]) == n:
+                    c.addprevious(etree.Element(q("c"), {k: v for k, v in (("r", "#"), ("s", c.get("s"))) if v}))
+                c.set("r", doi(c.get("r")))
+            for c in row.findall(q("c")):
+                if c.get("r") == "#":
+                    c.set("r", f"{cot}{r}")
+            row.attrib.pop("spans", None)
+        for e in self.goc.iter(q("mergeCell")):
+            e.set("ref", doi(e.get("ref")))
+        for e in self.goc.iter(q("dataValidation"), q("conditionalFormatting")):
+            e.set("sqref", doi(e.get("sqref")))
+        for e in self.goc.findall(q("dimension")):
+            self.goc.remove(e)
+        cols = self.goc.find(q("cols"))
+        if cols is None:
+            cols = etree.Element(q("cols"))
+            self.data.addprevious(cols)
+        for c in list(cols):
+            a, b = int(c.get("min")), int(c.get("max"))
+            if b < n:
+                continue
+            if a < n:                                   # dải vắt qua chỗ chèn: tách đôi
+                trai = copy.deepcopy(c)
+                trai.set("max", str(n - 1))
+                c.addprevious(trai)
+            c.set("min", str(max(a, n) + 1))
+            c.set("max", str(min(b + 1, 16384)))
+            if int(c.get("min")) > 16384:
+                cols.remove(c)
+        moi = etree.Element(q("col"), min=str(n), max=str(n), width=str(rong), customWidth="1")
+        sau = next((c for c in cols if int(c.get("min")) > n), None)
+        if sau is None:
+            cols.append(moi)
+        else:
+            sau.addprevious(moi)
+        rels = self.phan.replace("worksheets/", "worksheets/_rels/") + ".rels"
+        if rels in self.so.z.namelist() or rels in self.so.sua:
+            for r in self.so.cay(rels):
+                if r.get("Type").endswith("/drawing"):
+                    dich = r.get("Target")
+                    hinh = dich.lstrip("/") if dich.startswith("/") else posixpath.normpath(
+                        posixpath.join("xl/worksheets", dich))
+                    for e in self.so.cay(hinh).iter("{*}col"):
+                        if e.text and e.text.isdigit() and int(e.text) >= n - 1:
+                            e.text = str(int(e.text) + 1)
 
     def __init__(self, so, phan):
         self.so, self.phan = so, phan

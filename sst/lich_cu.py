@@ -22,7 +22,7 @@ def doc_lich_cu(duong_dan):
     wb = openpyxl.load_workbook(duong_dan, data_only=True)
     kq = []
 
-    def them(ws, nd, ngay, nhom=0, noi_dung="", doi_tuong=""):
+    def them(ws, nd, ngay, nhom=0, noi_dung="", doi_tuong="", chung=False):
         try:
             ds = doc_cac_ngay(ngay)
         except (ValueError, TypeError):
@@ -30,6 +30,8 @@ def doc_lich_cu(duong_dan):
         if not ds or None in ds:
             return
         gv = [g.strip() for g in _dong_nhan(ws, "giang vien huan luyen").split(",") if g.strip()]
+        if chung and len(gv) > 1:           # sổ gộp nhiều nội dung: không biết ai dạy nội dung nào
+            gv = []
         m = {"nd": nd, "nhom": nhom, "noi_dung": noi_dung, "doi_tuong": doi_tuong, "ngay": tuple(ds), "gv": gv,
              "sheet": ws.title, "thu": int(so[1]) if (so := re.search(r"(\d+)\)?\s*$", ws.title)) else 1}
         if m not in kq:
@@ -37,6 +39,11 @@ def doc_lich_cu(duong_dan):
 
     for ws in wb:
         ten = khoa(ws.title)
+        msnv = next((c.column for r in ws.iter_rows(min_row=5, max_row=11) for c in r if khoa(c.value) == "msnv"), None)
+        if msnv:                            # sổ có thêm cột MSNV: bỏ đi cho các cột về vị trí thường
+            ws.delete_cols(msnv)
+        if khoa(ws["C6"].value).startswith("ho va ten"):            # nhóm 4: cột ẩn chứa STT của danh sách gốc
+            ws.delete_cols(2)
         if tach := re.match(r"nhom (\d)-\d+$", ten):       # sheet của lớp tách: cùng mẫu với sổ gốc
             ten = {"3": "so theo doi cap the", "4": "so theo doi - nhom 4"}.get(tach[1], "so theo doi cap chung nhan")
         dong = range(7, ws.max_row + 1)
@@ -48,6 +55,11 @@ def doc_lich_cu(duong_dan):
                     nhom = int(dau[1])
                 elif nhom and ws.cell(r, 4).value:
                     them(ws, "44", ws.cell(r, 8).value, nhom)
+        elif ten.startswith("so theo doi cap the") and khoa(ws["G7"].value).startswith("doi tuong huan luyen"):
+            dt = [(r, chuan(ws.cell(r, 7).value)) for r in dong if r > 7 and ws.cell(r, 4).value]
+            dt = [(r, x.split("-", 1)[1].strip()) for r, x in dt if re.match(r"nhom 3\s*-", khoa(x))]
+            for r, noi_dung in dt:
+                them(ws, "44", ws.cell(r, 10).value, 3, noi_dung, chung=len({khoa(x) for _, x in dt}) > 1)
         elif ten.startswith(("so theo doi cap the", "n3 - ")):
             nhom3 = re.search(r"nhom 3\s*-\s*", khoa(ws["A6"].value))
             for r in dong:

@@ -126,6 +126,14 @@ class LamNhanh(ttk.Frame):
                                   command=lambda: app.thu(lambda: self.chon_kq(self.nghi_dinh())))
         self.khung_kq = ttk.Frame(f)
         self.khung_kq.pack(fill="x")
+        self.v_gop = tk.BooleanVar(value=bool(app._doc_cai_dat().get("gop_nhom3")))     # nhớ lựa chọn lần trước
+        self.o_gop = ttk.Checkbutton(f, text="Gộp các nội dung nhóm 3 vào một sheet sổ theo dõi cấp thẻ",
+                                     variable=self.v_gop,
+                                     command=lambda: app._luu_cai_dat(gop_nhom3=self.v_gop.get()))
+        self.v_msnv = tk.BooleanVar(value=bool(app._doc_cai_dat().get("cot_msnv")))
+        self.o_msnv = ttk.Checkbutton(f, text="Thêm cột MSNV vào sổ theo dõi, giữa cột STT và cột Họ tên",
+                                      variable=self.v_msnv,
+                                      command=lambda: app._luu_cai_dat(cot_msnv=self.v_msnv.get()))
         self.goi_ngay, self.goi_so, self.o_goi = "", {}, None      # đề xuất: ngày chung, số từng loại
         self.da_dung, self.o_so, self.goc_quet, self.luot_quet = {}, {}, None, 0   # số đã dùng, quét từ thư mục
         self.v_ngay_qd = tk.StringVar()                            # một ngày cho mọi loại hồ sơ của công ty
@@ -190,6 +198,13 @@ class LamNhanh(ttk.Frame):
         self._quet_so()
         self._cu()
 
+    def _hien_gop(self):
+        """Ô gộp chỉ hiện khi nhóm 3 có từ hai nội dung."""
+        if len({chuan(v.get()).lower() for v in self.noi_dung.values()} - {""}) > 1:
+            self.o_gop.pack(anchor="w", pady=(6, 0), after=self.khung_kq)
+        else:
+            self.o_gop.pack_forget()
+
     def _ten_noi_luu(self, nd):
         ngay = doc_ngay(self.v_ngay_qd.get())
         return self.app.noi_luu.get(nd) or os.path.join(
@@ -250,7 +265,7 @@ class LamNhanh(ttk.Frame):
                                      sum(l.ma in h.lop for h in bo.hoc_vien))):
                 if c == 1 and l.nghi_dinh == "44" and l.nhom == 3:      # nội dung nhóm 3: chọn hoặc gõ tay
                     nd = self.noi_dung[l.ma] = tk.StringVar(value=l.noi_dung)
-                    nd.trace_add("write", lambda *_: self._cu())
+                    nd.trace_add("write", lambda *_: (self._hien_gop(), self._cu()))
                     OGoiY(self.bang, nd, lambda: dm.lay("noi_dung"), 1, lambda x: dm.them("noi_dung", x), 22).grid(
                         row=r, column=c, sticky="we", padx=4, pady=3)
                 else:
@@ -268,6 +283,11 @@ class LamNhanh(ttk.Frame):
             vg.trace_add("write", lambda *_: self._cu())
             vn.trace_add("write", lambda *_: (self._bao_trung_ngay(), self._de_xuat_ngay(), self._cu()))
             self.hang.append((l, co_buoi, vn, vg))
+        self._hien_gop()
+        if any(h.msnv for h in bo.hoc_vien):        # danh sách không có MSNV thì không hỏi
+            self.o_msnv.pack(anchor="w", pady=(6, 0), after=self.khung_kq)
+        else:
+            self.o_msnv.pack_forget()
         self.hv_chung = hoc_vien_chung(bo)
         self._bao_trung_ngay()
         if moi_file:
@@ -869,12 +889,13 @@ class LamNhanh(ttk.Frame):
     def _chay(self, con_lai, can_cu, da):
         p = self.app.phien
         noi_luu, the, so_chon = dict(self.app.noi_luu), dict(self.the), dict(self.so_chon)
+        gop, msnv = self.v_gop.get(), self.v_msnv.get()
 
         def viec():
             for i, nd in enumerate(con_lai):
                 try:
                     da.append((nd, p.tao(nd, noi_luu.get(nd), None, the.get(nd), can_cu.get(nd),
-                                        nd in self._lai, so_chon.get(nd))))
+                                        nd in self._lai, so_chon.get(nd), gop, msnv)))
                 except CanChonCanCu as e:
                     return con_lai[i:], e, None
                 except Exception as e:

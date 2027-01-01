@@ -8,14 +8,18 @@ from .xlsx_va import So
 
 
 def tao_ho_so(goc, bo, nd, cfg, thu_muc_luu=None, so_bat_dau=None, chon_file_the=None,
-              chon_can_cu_scc=None, tao_lai=False, chon_so=None):
+              chon_can_cu_scc=None, tao_lai=False, chon_so=None, gop_nhom3=False, cot_msnv=False, nguon_ds=None):
     """Cập nhật file theo dõi chứng nhận, file thẻ của công ty; xuất sổ theo dõi vào thu_muc_luu
     (để trống: thư mục tháng). Trả {'da_ghi', 'canh_bao', 'muc'}.
     Lỗi trước khi ghi thì chưa file nào đổi.
+    gop_nhom3: các nội dung nhóm 3 chung một sổ thẻ trong file quyết định.
+    cot_msnv: thêm cột MSNV giữa STT và Họ tên trong các sổ theo dõi.
+    nguon_ds: file danh sách gốc, để sổ nhóm 4 tra VLOOKUP.
     tao_lai: cho ghi đè quyết định đã có (bản cũ vào SAO LUU APP), sửa các dòng sổ và giữ số cũ."""
     if nd not in bo.so_qd:
         raise ValueError(f"Chưa có số và ngày quyết định cho loại hồ sơ {nd}.")
-    cfg = dict(cfg, chon_can_cu_scc=chon_can_cu_scc, chon_so=chon_so)
+    cfg = dict(cfg, chon_can_cu_scc=chon_can_cu_scc, chon_so=chon_so, gop_nhom3=gop_nhom3,
+               cot_msnv=cot_msnv, nguon_ds=nguon_ds)
     dich = duong_dan_qd(goc, bo, nd, thu_muc_luu)
     qd_cu = None
     if os.path.exists(dich):
@@ -33,7 +37,7 @@ def tao_ho_so(goc, bo, nd, cfg, thu_muc_luu=None, so_bat_dau=None, chon_file_the
         the = next((v[0] for v in kh.viec if os.path.basename(os.path.dirname(v[0])).startswith(("THE AT", "TH ATD"))),
                    None) or file_the(goc, nd, bo.cong_ty, chon_file_the)[0]
     # dựng thử trước khi ghi để lỗi mẫu không làm dở dang
-    dich, noi_dung = dung_quyet_dinh(goc, bo, nd, kh.muc, cfg, the, thu_muc=thu_muc_luu)
+    dich, noi_dung = dung_quyet_dinh(goc, bo, nd, kh.muc, cfg, the, thu_muc=thu_muc_luu, canh_bao=canh_bao)
     if dang_mo(dich):
         raise RuntimeError(f"{os.path.basename(dich)} đang mở.")
     thuc_hien(kh)

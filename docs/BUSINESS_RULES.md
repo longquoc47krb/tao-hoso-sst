@@ -18,7 +18,7 @@ Các con số trong `cau_hinh.mau.json` chưa được kiểm tra với văn b�
 - Giờ NĐ25, NĐ62, SCC: theo cấu hình. **[code]**
 - Tối đa 8 giờ/ngày/người; khung 7:30–11:30, 13:00–17:00. **[chốt]**
 - Một buổi ghép tối đa 6 lớp, 120 người. **[chốt]**
-- Lớp trên 120 học viên: app đề xuất tách đều theo thứ tự danh sách, mỗi lớp không quá 120; người dùng bấm mới tách. Lớp đã có buổi học thì không tự tách. Trong file quyết định, mỗi lớp tách (cột "Tách từ lớp" ở sheet LỚP HỌC) có sheet sổ riêng.
+- Lớp trên 120 học viên: app đề xuất tách đều theo thứ tự danh sách, mỗi lớp không quá 120; người dùng bấm mới tách. Sửa được sĩ số từng lớp, tối đa 180 người một lớp. **[chốt 01/01/2027]** Lớp đã có buổi học thì không tự tách. Trong file quyết định, mỗi lớp tách (cột "Tách từ lớp" ở sheet LỚP HỌC) có sheet sổ riêng.
 
 ## Định tuyến file
 
@@ -77,5 +77,10 @@ Giữ số cũ, sao lưu rồi ghi đè. **[chốt, code]** Số đã hủy khô
 - Kiểm tra trùng học viên: chỉ báo, không tự gộp, không chặn tạo hồ sơ. Trùng là cùng CẢ họ tên và năm sinh. **[chốt 27/12/2026]**
 - Một học viên ở hai lớp trùng ngày: báo ngay khi nhập ngày và tô cam trên lịch; chỉ nhắc, không chặn.
 - File thẻ (nhóm 3, điện): app nhận dạng theo tên công ty và hiện ra; chọn tay được. Có file tên gần giống thì người dùng phải chọn, hoặc xác nhận tạo file mới.
+- File quyết định: app chỉ điền nội dung, giữ nguyên định dạng của file mẫu (phông chữ, độ rộng cột, chiều cao hàng, xuống dòng, khoảng cách giữa bảng và dòng ký tên). Chữ dài hơn ô thì app báo, không tự sửa. **[chốt 01/01/2027]**
+- Nhóm 4: sổ theo dõi tra VLOOKUP về file danh sách gốc của khách (họ tên, năm sinh, công việc, nơi làm việc), khóa là STT của danh sách đó, nằm ở cột ẩn. Ô nào dữ liệu trong app khác file gốc, hoặc danh sách không có STT dùng được, thì ghi thẳng và báo. File gốc phải nằm cạnh file nhập. **[chốt 01/01/2027]**
+- Danh sách có MSNV: người dùng đánh dấu được để thêm cột MSNV vào các sổ theo dõi trong file quyết định (mọi loại hồ sơ), nằm giữa cột STT và cột Họ tên. Sổ không ai có MSNV thì không thêm. **[chốt 01/01/2027]**
+- Sổ thẻ nhóm 3 trong file quyết định NĐ44: mặc định mỗi nội dung một sheet. Từ hai nội dung trở lên, người dùng đánh dấu được để gộp chung vào sheet `So theo doi Cap The (Nhieu ND)`, có cột Đối tượng huấn luyện cho từng người. Lớp tách vẫn có sheet riêng. **[chốt 01/01/2027]**
+- File mẫu quyết định lấy ở thư mục gốc của từng loại hồ sơ (cấu trúc 2027), dùng cho mọi tháng; không có thì tìm trong thư mục tháng (cấu trúc 2026). Mẫu thẻ: `THE AT <năm>/0 THE AT mẫu.xlsx`, `TH ATD/THE ATD NĐ62 MAU.xlsx`.
 - Xuất hồ sơ: chỉ sổ theo dõi (file quyết định, một bản còn VLOOKUP); cập nhật file theo dõi chứng nhận và file thẻ của công ty tại chỗ. Mặc định lưu vào thư mục tháng, người dùng chọn được thư mục khác cho từng loại hồ sơ. Cột số dùng để tra VLOOKUP trong sổ được ẩn. Không xuất file in thẻ, file in chứng nhận riêng. **[chốt 27/12/2026]**
 - Thẻ nhóm 3 có ba sheet `IN 1 dòng`, `IN 2 dòng`, `IN 3 dòng` ngay trong file `THE AT <công ty>`; file đã có thì thêm vào, giữ sheet in cũ; theo số dòng của nội dung huấn luyện, đều có hàng MSNV (để trống thì dồn dòng). MSNV nằm ở cột P của file thẻ; cột L là người phụ trách.

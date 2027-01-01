@@ -11,6 +11,7 @@ from .an_toan import ghi_nhieu_file
 from .co_ban import BuoiHoc, chuan, doc_cac_ngay, doc_gio, khoa, chu_cong_ty, chu_ngay_sinh
 from .doc_file import doc_file
 from .ghi_du_lieu import cac_muc, chuan_bi, file_the, file_theo_doi, _so, trang_theo_doi, vi_tri
+from .danh_sach_goc import tim_nguon
 from .mau_nhap import TOI_DA_LOP, TOI_DA_NGUOI
 from .lich_su import lich_giang_vien, luu_lich
 from .quyet_dinh import duong_dan_qd
@@ -122,7 +123,7 @@ class Phien:
     def de_xuat_tach(self, chia=None):
         """Lớp quá sĩ số: [(lớp, [(mã, [học viên])])]. Chia theo thứ tự danh sách; phần đầu giữ mã cũ.
         chia: {mã lớp: sĩ số người dùng gõ}; lớp không có trong đó thì chia đều theo sĩ số chuẩn."""
-        toi_da = self.cfg.get("si_so_ly_thuyet", 180)
+        toi_da = self.cfg.get("si_so_ly_thuyet", 120)
         da_dung, kq = {l.ma for l in self.bo.lop}, []
         for l in self.bo.lop:
             nguoi = [h for h in self.bo.hoc_vien if l.ma in h.lop]
@@ -374,7 +375,7 @@ class Phien:
         return kh.muc, kh.canh_bao
 
     def tao(self, nd, thu_muc_luu, so_bat_dau=None, file_the_=None, can_cu=None, tao_lai=False,
-            file_so=None):
+            file_so=None, gop_nhom3=False, cot_msnv=False):
         ok, ds = self.kiem_tra()
         if not ok:
             raise ValueError("Còn lỗi chưa sửa:\n" + "\n".join(str(x) for x in ds if x.muc == "loi")[:1500])
@@ -385,7 +386,8 @@ class Phien:
                                               if l.ma in b.lop and b.trang_thai == "Đã học" and b.giang_vien))
         try:
             kq = tao_ho_so(self.goc, self.bo, nd, self.cfg, thu_muc_luu, so_bat_dau, file_the_, can_cu,
-                           tao_lai, file_so)
+                           tao_lai, file_so, gop_nhom3, cot_msnv,
+                           tim_nguon(self.file_nhap) if nd == "44" else None)
             self._ghi_lich_su(nd, kq)
         finally:
             for l in muon:
@@ -453,6 +455,7 @@ def tao_file_noi_bo(nguon, dich, noi_dung=(), giang_vien=(), cong_ty="", bo=None
             hv.cell(r, 10 + i, ma)
     if os.path.exists(dich):
         raise FileExistsError(f"Đã có {os.path.basename(dich)}.")
+    wb.properties.identifier = os.path.basename(nguon)          # để tìm lại file gốc, file nhập nằm cạnh nó
     wb.save(dich)
     doi_phong_file(dich)
     return bo

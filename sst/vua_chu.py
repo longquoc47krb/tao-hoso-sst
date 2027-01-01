@@ -5,7 +5,8 @@ import math
 import re
 from functools import lru_cache
 
-from .xlsx_va import q, so_cot
+from .co_ban import chuan
+from .xlsx_va import chu_cot, q, so_cot
 
 DIEM_ANH = 7          # một đơn vị bề rộng cột
 LE = 6                # lề trong ô (điểm ảnh)
@@ -70,8 +71,31 @@ def _noi_cot(sh, n, rong):
     c.set("customWidth", "1")
 
 
-def chu_cot(n):
-    return (chu_cot((n - 1) // 26) if n > 26 else "") + chr(65 + (n - 1) % 26)
+def chu_bi_che(so, ten, cac_dong):
+    """['cột Đối tượng huấn luyện (5 dòng)']: các cột có chữ không hiện hết trong ô. Chỉ đo, không sửa.
+    cac_dong: dòng tiêu đề rồi các dòng danh sách."""
+    sh, st, dem = so.sheet(ten), so.cay("xl/styles.xml"), {}
+    cot = _cot(sh)
+    gop = {re.match(r"[A-Z]+\d+", m.get("ref"))[0] for m in sh.goc.iter(q("mergeCell"))}
+    for r in cac_dong[1:]:
+        for c, o in sh._o(r).items():
+            n, v = so_cot(c), sh.gia_tri(r, c)
+            if not isinstance(v, str) or not v.strip() or n not in cot or cot[n].get("hidden") == "1" or f"{c}{r}" in gop:
+                continue
+            co, dam = _phong(st, o.get("s"))
+            al = st.find(q("cellXfs"))[int(o.get("s") or 0)].find(q("alignment"))
+            al = al.attrib if al is not None else {}
+            rong, cao = float(cot[n].get("width")) * DIEM_ANH - 2, sh.hang[r].get("ht")
+            if al.get("shrinkToFit") == "1":
+                che = False
+            elif al.get("wrapText") == "1":         # dòng chưa đặt chiều cao thì Excel tự giãn khi mở
+                che = max(do_chu(t, co, dam) for t in v.split()) > rong or bool(
+                    cao and sh.hang[r].get("customHeight") == "1" and so_dong(v, rong, co, dam) * co * 1.15 > float(cao) + 1)
+            else:
+                che = do_chu(v, co, dam) > rong
+            if che:
+                dem[c] = dem.get(c, 0) + 1
+    return [f"cột {chuan(sh.gia_tri(cac_dong[0], c)) or c} ({k} dòng)" for c, k in dem.items()]
 
 
 def vua_chu(so, ten, cac_dong):
